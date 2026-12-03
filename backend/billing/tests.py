@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from api.models import Activity, Booking, BookingGuest, Guest, TourPackage
+from api.models import Activity, Booking, BookingGuest, Guest, SiteConfiguration, TourPackage
 from billing.models import Affiliate, Bill, BillItem, FeeType, PaymentMethod
 from billing.serializers.admin import AdminBillItemSerializer, AdminBillSerializer
 from billing.services.bill_workflow import sync_booking_bill_items
@@ -435,3 +435,19 @@ class BillPaymentMethodQrTests(TestCase):
             self.assertEqual(walk_in_bill.payment_method, "Walk-in")
             self.assertFalse(walk_in_bill.qr_code)
             self.assertTrue(generate_bill_pdf(walk_in_bill).startswith(b"%PDF-"))
+
+    def test_bill_pdf_uses_configured_website_name(self):
+        SiteConfiguration.objects.create(
+            website_name="Aposmart",
+            about_us="Visitor information",
+        )
+        bill = Booking.objects.create(
+            tourist=self.user,
+            package=self.package,
+        ).bill
+
+        with patch("billing.services.bill_pdf.SimpleDocTemplate") as document_factory:
+            generate_bill_pdf(bill)
+
+        story = document_factory.return_value.build.call_args.args[0]
+        self.assertEqual(story[0].getPlainText(), "Aposmart")

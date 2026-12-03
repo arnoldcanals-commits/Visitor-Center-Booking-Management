@@ -18,7 +18,11 @@ from reportlab.platypus import (
 )
 import logging
 
+from api.models import SiteConfiguration
+
 logger = logging.getLogger(__name__)
+
+DEFAULT_BILLING_NAME = "Sablayan Visitor Center"
 
 
 def _paragraph_text(value):
@@ -30,6 +34,13 @@ def _format_money(value):
 
 
 def generate_bill_pdf(bill):
+    site_configuration = SiteConfiguration.objects.only("website_name").first()
+    website_name = (
+        site_configuration.website_name
+        if site_configuration and site_configuration.website_name
+        else DEFAULT_BILLING_NAME
+    )
+
     buffer = BytesIO()
     document = SimpleDocTemplate(
         buffer,
@@ -66,7 +77,7 @@ def generate_bill_pdf(bill):
     )
 
     story = [
-        Paragraph("Sablayan Visitor Center", title_style),
+        Paragraph(_paragraph_text(website_name), title_style),
         Paragraph("Poblacion, Sablayan, Occidental Mindoro", center_style),
         Spacer(1, 16),
         Paragraph("Official Bill", styles["Heading1"]),
