@@ -27,6 +27,7 @@ export const AdminDataProvider = ({ children }) => {
     permits: [],
     permit_templates: [],
     packages: [],
+    activities: [],
     events: [],
     qrcodes: [],
     reports: [],
@@ -46,6 +47,7 @@ export const AdminDataProvider = ({ children }) => {
     bill_items: [],
     bill_templates: [],
     fee_types: [],
+    affiliates: [],
   });
 
   const [loading, setLoading] = useState(true);
@@ -107,22 +109,23 @@ export const AdminDataProvider = ({ children }) => {
   // ========================================================
   // CREATE
   // ========================================================
-  const createItem = async (model, data) => {
+  const createItemWithResponse = async (model, data) => {
     if (READ_ONLY_MODELS.includes(model)) {
       console.warn(`${model} is read-only.`);
-      return false;
+      return null;
     }
 
     if (FRONTEND_BLOCKED_MODELS.includes(model)) {
       console.warn(`${model} must be handled via specific backend logic.`);
-      return false;
+      return null;
     }
 
     try {
       const urlModel = getUrlModel(model);
-      await api.post(`api/site_admin/${urlModel}/`, data);
+      const endpoint = model === "reports" ? "api/reports/" : `api/site_admin/${urlModel}/`;
+      const response = await api.post(endpoint, data);
       await loadAdminData();
-      return true;
+      return response.data;
     } catch (error) {
       console.error(`Failed to create ${model}:`, error);
       showGlobalMessage(
@@ -130,9 +133,12 @@ export const AdminDataProvider = ({ children }) => {
         "error",
         error
       );
-      return false;
+      return null;
     }
   };
+
+  const createItem = async (model, data) =>
+    Boolean(await createItemWithResponse(model, data));
 
   // ========================================================
   // UPDATE (PATCH)
@@ -160,7 +166,10 @@ export const AdminDataProvider = ({ children }) => {
 
     try {
       const urlModel = getUrlModel(model);
-      await api.patch(`api/site_admin/${urlModel}/${id}/`, data);
+      const endpoint = model === "reports"
+        ? `api/reports/${id}/`
+        : `api/site_admin/${urlModel}/${id}/`;
+      await api.patch(endpoint, data);
       await loadAdminData();
       return true;
     } catch (error) {
@@ -187,12 +196,49 @@ export const AdminDataProvider = ({ children }) => {
       const urlModel = getUrlModel(model);
       // Logic: For QR Codes, we use the custom /delete/ path if specified in URLs
       const pathSuffix = model === "qrcodes" ? "delete/" : "";
-      
-      await api.delete(`api/site_admin/${urlModel}/${id}/${pathSuffix}`);
+      const endpoint = model === "reports"
+        ? `api/reports/${id}/`
+        : `api/site_admin/${urlModel}/${id}/${pathSuffix}`;
+
+      await api.delete(endpoint);
       await loadAdminData();
       return true;
     } catch (error) {
       console.error(`Failed to delete ${model}:`, error);
+      return false;
+    }
+  };
+
+  const updateBookingGuests = async (bookingId, guests) => {
+    const formData = new FormData();
+    const guestsPayload = guests.map((guest, index) => {
+      if (guest.uploaded_image) {
+        formData.append(`guest_document_${index}`, guest.uploaded_image);
+      }
+
+      return {
+        id: guest.id || null,
+        full_name: guest.full_name,
+        age: guest.age,
+        gender: guest.gender,
+        id_number: guest.id_number || "",
+        local: Boolean(guest.local),
+        remove_document: Boolean(guest.remove_document),
+      };
+    });
+    formData.append("guests", JSON.stringify(guestsPayload));
+
+    try {
+      await api.patch(`api/site_admin/bookings/${bookingId}/guests/`, formData);
+      await loadAdminData();
+      return true;
+    } catch (error) {
+      console.error("Failed to save booking guests:", error);
+      const responseData = error.response?.data;
+      const detail = responseData?.detail ||
+        Object.values(responseData || {}).flat().join(" ") ||
+        "Failed to save guests. Please try again.";
+      showGlobalMessage(detail, "error", error);
       return false;
     }
   };
@@ -220,8 +266,10 @@ export const AdminDataProvider = ({ children }) => {
         filteredData,
         reload: loadAdminData,
         createItem,
+        createItemWithResponse,
         updateItem,
         deleteItem,
+        updateBookingGuests,
         loading,
         searchQuery,
         setSearchQuery,

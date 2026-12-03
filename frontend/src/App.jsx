@@ -56,6 +56,7 @@ function App() {
   const [authPanelOpen, setAuthPanelOpen] = useState(false);
   const [authMode, setAuthMode] = useState("login");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
  
 
   const openAuth = (mode = "login") => {
@@ -66,10 +67,21 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <SidebarContext.Provider value={{ sidebarCollapsed, setSidebarCollapsed }}>
+        <SidebarContext.Provider
+          value={{
+            sidebarCollapsed,
+            setSidebarCollapsed,
+            mobileSidebarOpen,
+            setMobileSidebarOpen,
+          }}
+        >
           <div className="flex h-screen overflow-hidden bg-neutral-50 dark:bg-slate-900">
             {/* Column 1: sidebar */}
-            <Sidebar collapsed={sidebarCollapsed} />
+            <Sidebar
+              collapsed={sidebarCollapsed}
+              mobileOpen={mobileSidebarOpen}
+              onCloseMobile={() => setMobileSidebarOpen(false)}
+            />
 
             {/* Column 2: everything else, stacked vertically */}
             <div className="flex flex-col flex-1 min-w-0 overflow-y-auto">

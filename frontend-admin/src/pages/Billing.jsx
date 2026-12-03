@@ -13,6 +13,7 @@ import AccentBadge from "../components/AccentBadge"
 import BillInfoModal from "../components/billing/BillInfoModal";
 
 import FeesManager from "./FeesManager";
+import PaymentMethodsManager from "../components/billing/PaymentMethodsManager";
 export default function Billing() {
   const { bills } = useContext(AdminBillingContext);
   const { refNumber } = useParams(); // Assumes route is /billing/:refNumber?
@@ -98,7 +99,7 @@ export default function Billing() {
 
         {/* ───────── Tabs ───────── */}
         <div className="flex gap-1 mb-6 bg-gray-200/50 p-1 rounded-xl w-fit dark:bg-gray-800">
-          {["bills", "fees"].map((tab) => (
+          {["bills", "fees", "payment-methods"].map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -106,7 +107,9 @@ export default function Billing() {
                 activeTab === tab ? "dark:bg-[var(--accent)] dark:text-gray-50 bg-white text-black shadow-sm" : "text-gray-500 hover:text-gray-700"
               }`}
             >
-              {tab.charAt(0).toUpperCase() + tab.slice(1)}
+              {tab === "payment-methods"
+                ? "Payment methods"
+                : tab.charAt(0).toUpperCase() + tab.slice(1)}
             </button>
           ))}
         </div>
@@ -259,8 +262,10 @@ export default function Billing() {
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeTab === "fees" ? (
           <FeesManager />
+        ) : (
+          <PaymentMethodsManager />
         )}
       </div>
 

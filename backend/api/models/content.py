@@ -28,8 +28,20 @@ class SystemSetting(BaseModel):
 # Reports
 # =====================================================
 class Report(BaseModel):
+    REPORT_TYPE_CHOICES = [
+        ("document", "Document"),
+        ("financial", "Financial"),
+        ("station", "Station"),
+        ("travel", "Travel"),
+        ("affiliate", "Affiliate"),
+    ]
+
     title = models.CharField(max_length=255, blank=True, null=True)
-    file = models.FileField(upload_to=random_filename)
+    file = models.FileField(upload_to=random_filename, blank=True)
+    report_type = models.CharField(
+        max_length=20, choices=REPORT_TYPE_CHOICES, default="document"
+    )
+    data_snapshot = models.JSONField(null=True, blank=True)
  
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

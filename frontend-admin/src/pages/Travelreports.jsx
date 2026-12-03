@@ -1,7 +1,8 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../api';
 import { AuthContext } from '../contexts/AuthContext';
-import { Printer, Loader2, AlertTriangle, Info } from 'lucide-react';
+import { Printer, Loader2, AlertTriangle, Info, FileSpreadsheet, Save } from 'lucide-react';
+import { csvEscape } from '../utils/csv';
 
 // Same import-path caveat as the other pages: adjust '../api' and '../contexts/AuthContext'
 // to wherever Reports.jsx sits relative to them (it uses the same two imports as Transport.jsx).
@@ -80,7 +81,7 @@ const SectionTable = ({ section }) => {
   );
 };
 
-const TravelReports = () => {
+const TravelReports = ({ onSaveReport, isSavingReport }) => {
   const { authTokens } = useContext(AuthContext);
   const headers = useMemo(() => ({ Authorization: `Bearer ${authTokens?.access}` }), [authTokens]);
 
@@ -175,6 +176,93 @@ const TravelReports = () => {
   const periodText = has('period')
     ? `${filters.date_from || 'Start'} to ${filters.date_to || 'Today'}`
     : 'All records';
+
+  const handleExportCsv = () => {
+    if (!result) return;
+
+    const options = catalog?.options || {};
+    const getOptionName = (list, id, fallback) =>
+      list?.find((option) => String(option.id) === String(id))?.name || fallback;
+    const metadata = [
+      ['Organization', ORG_NAME],
+      ['Report', result.title || spec?.title || 'Travel report'],
+      ['Generated', new Date().toLocaleString()],
+      ['Period', periodText],
+      has('vehicle') && ['Vehicle', getOptionName(options.vehicles, filters.vehicle, 'All vehicles')],
+      has('driver') && ['Driver', getOptionName(options.drivers, filters.driver, 'All drivers')],
+      has('status') && ['Trip status', filters.status || 'Any status'],
+      has('group') && ['Grouped by', GROUP_LABELS[filters.group] || filters.group],
+      has('trip') && ['Trip', getOptionName(options.trips, filters.trip, 'Selected trip')],
+      preparedBy.trim() && ['Prepared by', preparedBy.trim()],
+    ].filter(Boolean);
+
+    const rows = [...metadata, []];
+
+    if (result.meta?.length) {
+      rows.push(['Summary'], ['Metric', 'Value']);
+      result.meta.forEach((item) => rows.push([item.label, item.value]));
+    }
+
+    (result.sections || []).forEach((section) => {
+      rows.push([], [section.title || 'Report data']);
+      if (section.columns?.length) {
+        rows.push(section.columns.map((column) => column.label));
+      }
+      if (section.rows?.length) {
+        rows.push(...section.rows);
+      } else {
+        rows.push([section.empty || 'No records for the selected filters.']);
+      }
+      if (section.totals?.length) {
+        rows.push(section.totals);
+      }
+    });
+
+    if (result.notes?.length) {
+      rows.push([], ['Notes'], ...result.notes.map((note) => [note]));
+    }
+
+    const csvContent = rows
+      .map((row) => row.map(csvEscape).join(','))
+      .join('\r\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const filename = (result.title || spec?.title || 'travel-report')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'travel-report';
+    link.href = url;
+    link.download = `${filename}_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSaveReport = () => {
+    if (!result || !spec || !onSaveReport) return;
+
+    onSaveReport({
+      title: result.title || spec.title,
+      dataSnapshot: {
+        organization: ORG_NAME,
+        report_key: spec.key,
+        generated_at: new Date().toISOString(),
+        prepared_by: preparedBy.trim(),
+        filters: {
+          date_from: has('period') ? filters.date_from : null,
+          date_to: has('period') ? filters.date_to : null,
+          vehicle: has('vehicle') ? filters.vehicle : null,
+          driver: has('driver') ? filters.driver : null,
+          status: has('status') ? filters.status : null,
+          group: has('group') ? filters.group : null,
+          trip: has('trip') ? filters.trip : null,
+        },
+        report: result,
+      },
+    });
+  };
 
   if (catalogError) {
     return (
@@ -307,6 +395,23 @@ const TravelReports = () => {
               onChange={(e) => setPreparedBy(e.target.value)}
             />
             <button
+              type="button"
+              onClick={handleSaveReport}
+              disabled={!result || loading || isSavingReport}
+              className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:opacity-90 text-white text-xs font-black flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Save size={14} /> SAVE REPORT
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={!result || loading}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <FileSpreadsheet size={14} /> EXPORT CSV
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
               disabled={!result}
               className="px-4 py-2 rounded-xl bg-gray-900 dark:bg-[var(--accent)] text-white text-xs font-black flex items-center gap-2 disabled:opacity-40"

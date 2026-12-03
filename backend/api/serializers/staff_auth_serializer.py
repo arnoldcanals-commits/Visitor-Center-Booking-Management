@@ -15,6 +15,7 @@ class StaffTokenObtainPairSerializer(TokenObtainPairSerializer):
     """
 
     def validate(self, attrs):
+        attrs["email"] = attrs["email"].strip().lower()
         data = super().validate(attrs)
 
         user = self.user

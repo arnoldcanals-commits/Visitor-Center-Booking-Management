@@ -36,39 +36,40 @@ export default function BillInfoModal({ bill, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full flex flex-col max-h-[90vh] overflow-hidden border border-gray-100">
+    <div className="fixed inset-0 z-[50] flex items-center justify-center bg-gray-950/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white text-gray-800 shadow-2xl dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+        <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/80 px-6 py-4 dark:border-gray-700 dark:bg-gray-800">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
+            <div className="rounded-lg bg-[var(--accent)]/10 p-2 text-[var(--accent)]">
               <Receipt size={20} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-gray-900 leading-tight">
+              <h2 className="text-lg font-bold leading-tight text-gray-900 dark:text-gray-50">
                 Bill Details
               </h2>
-              <span className="text-sm font-mono text-gray-500">#{bill.reference_no}</span>
+              <span className="font-mono text-sm text-gray-500 dark:text-gray-400">#{bill.reference_no}</span>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-gray-200 rounded-full transition-colors text-gray-400"
+            className="rounded-full p-2 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+            aria-label="Close bill details"
           >
             <X size={20} />
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto custom-scrollbar">
+        <div className="overflow-y-auto p-6 custom-scrollbar">
           {/* Status Ribbons */}
-          <div className="mb-6 flex items-center justify-between bg-gray-50 p-4 rounded-xl border border-gray-100">
+          <div className="mb-6 flex items-center justify-between rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-800">
             <div className="flex flex-col">
-              <span className="text-[10px] uppercase tracking-wider font-bold text-gray-400">Current Status</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Current Status</span>
               <StatusBadge status={bill.status} />
             </div>
             <div className="text-right">
-              <span className="text-[10px] uppercase tracking-wider font-bold text-gray-400">Grand Total</span>
-              <div className="text-2xl font-black text-gray-900">₱{formatCurrency(bill.total_amount)}</div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Grand Total</span>
+              <div className="text-2xl font-black text-gray-900 dark:text-gray-50">₱{formatCurrency(bill.total_amount)}</div>
             </div>
           </div>
 
@@ -83,26 +84,26 @@ export default function BillInfoModal({ bill, onClose }) {
           {/* Bill Items Section */}
           <div className="mb-6">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wide">Breakdown</h3>
+              <h3 className="text-sm font-bold uppercase tracking-wide text-gray-900 dark:text-gray-50">Breakdown</h3>
               {canIssueBill && (
                 <button
                   onClick={() => setShowFeeModal(true)}
-                  className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] transition-colors hover:opacity-80"
                 >
                   <Plus size={14} /> Add Extra Fee
                 </button>
               )}
             </div>
             
-            <div className="rounded-xl border border-gray-100 overflow-hidden">
+            <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700">
               <BillItemsTable
                 bill={bill}
               />
             </div>
 
-            <div className="mt-3 p-3 bg-gray-50 rounded-lg flex justify-between items-center text-sm">
-               <span className="text-gray-500">Base Amount</span>
-               <span className="font-medium text-gray-700">₱{formatCurrency(bill.base_amount)}</span>
+            <div className="mt-3 flex items-center justify-between rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-800">
+               <span className="text-gray-500 dark:text-gray-400">Base Amount</span>
+               <span className="font-medium text-gray-700 dark:text-gray-200">₱{formatCurrency(bill.base_amount)}</span>
             </div>
           </div>
 
@@ -112,9 +113,9 @@ export default function BillInfoModal({ bill, onClose }) {
               {bill.bill_document && (
                 <button
                   onClick={() => setShowPdfPreview(true)}
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-all shadow-sm"
+                  className="flex-1 flex items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-all hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
                 >
-                  <FileSearch size={16} className="text-blue-500" /> View PDF
+                  <FileSearch size={16} className="text-[var(--accent)]" /> View PDF
                 </button>
               )}
               {bill.transaction_image && (
@@ -122,7 +123,7 @@ export default function BillInfoModal({ bill, onClose }) {
                   href={bill.transaction_image}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-all shadow-sm"
+                  className="flex-1 flex items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-all hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
                 >
                   <ExternalLink size={16} className="text-emerald-500" /> Proof Image
                 </a>
@@ -132,7 +133,7 @@ export default function BillInfoModal({ bill, onClose }) {
         </div>
 
         {/* Action Footer */}
-        <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 border-t border-gray-200 bg-gray-50 px-6 py-4 dark:border-gray-700 dark:bg-gray-800">
           {canIssueBill && (
             <ActionButton 
               onClick={() => handleAction("issue")} 
@@ -207,11 +208,11 @@ function formatCurrency(value) {
 
 function InfoItem({ icon, label, value }) {
   return (
-    <div className="flex items-start gap-3 p-3 bg-white border border-gray-100 rounded-xl">
-      <div className="text-gray-400 mt-0.5">{icon}</div>
+    <div className="flex items-start gap-3 rounded-xl border border-gray-100 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
+      <div className="mt-0.5 text-[var(--accent)]">{icon}</div>
       <div>
-        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-tight leading-none mb-1">{label}</p>
-        <p className="text-sm font-semibold text-gray-800">{value}</p>
+        <p className="mb-1 text-[10px] font-bold uppercase leading-none tracking-tight text-gray-500 dark:text-gray-400">{label}</p>
+        <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">{value}</p>
       </div>
     </div>
   );
@@ -219,17 +220,17 @@ function InfoItem({ icon, label, value }) {
 
 function ActionButton({ onClick, loading, disabled, variant, icon, label }) {
   const themes = {
-    primary: "bg-blue-600 hover:bg-blue-700 text-white shadow-blue-200",
+    primary: "bg-[var(--accent)] hover:opacity-90 text-white shadow-gray-300 dark:shadow-gray-950/40",
     success: "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-200",
     danger: "bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200",
-    purple: "bg-purple-600 hover:bg-purple-700 text-white shadow-purple-200",
+    purple: "bg-[var(--accent)] hover:opacity-90 text-white shadow-gray-300 dark:shadow-gray-950/40",
   };
 
   return (
     <button
       onClick={onClick}
       disabled={disabled || loading}
-      className={`px-5 py-2.5 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg ${themes[variant]}`}
+      className={`flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50 shadow-lg ${themes[variant]}`}
     >
       {loading ? <Loader2 size={18} className="animate-spin" /> : icon}
       {label}
@@ -240,11 +241,11 @@ function ActionButton({ onClick, loading, disabled, variant, icon, label }) {
 function StatusBadge({ status }) {
   const normalized = status?.toLowerCase();
   const styles = {
-    paid: "bg-emerald-100 text-emerald-700",
-    issued: "bg-blue-100 text-blue-700",
-    draft: "bg-gray-100 text-gray-600",
-    pending: "bg-amber-100 text-amber-700",
-    overdue: "bg-rose-100 text-rose-700"
+    paid: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+    issued: "bg-[var(--accent)]/10 text-[var(--accent)]",
+    draft: "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200",
+    pending: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+    overdue: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
   };
   return (
     <span className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase tracking-wider ${styles[normalized] || styles.draft}`}>

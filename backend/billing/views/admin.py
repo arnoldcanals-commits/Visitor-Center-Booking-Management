@@ -1,16 +1,22 @@
 # billing/views/admin.py
 from rest_framework import generics
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAdminUser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 
 from billing.models import (
     BillTemplate,
     FeeType,
+    PaymentMethod,
+    Affiliate,
     Bill,
     BillItem,
 )
 from billing.serializers.admin import (
     AdminBillTemplateSerializer,
     AdminFeeTypeSerializer,
+    AdminPaymentMethodSerializer,
+    AdminAffiliateSerializer,
     AdminBillSerializer,
     AdminBillItemSerializer,
 )
@@ -51,6 +57,40 @@ class AdminFeeTypeListCreateView(AdminRequestMixin, generics.ListCreateAPIView):
 class AdminFeeTypeDetailView(AdminRequestMixin, generics.RetrieveUpdateDestroyAPIView):
     queryset = FeeType.objects.all()
     serializer_class = AdminFeeTypeSerializer
+    permission_classes = [IsAdminUser]
+
+
+class AdminPaymentMethodListCreateView(AdminRequestMixin, generics.ListCreateAPIView):
+    queryset = PaymentMethod.objects.all().order_by("name")
+    serializer_class = AdminPaymentMethodSerializer
+    permission_classes = [IsAdminUser]
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+
+
+class AdminPaymentMethodDetailView(AdminRequestMixin, generics.RetrieveUpdateDestroyAPIView):
+    queryset = PaymentMethod.objects.all()
+    serializer_class = AdminPaymentMethodSerializer
+    permission_classes = [IsAdminUser]
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+
+    def perform_destroy(self, instance):
+        if instance.name.strip().casefold() == "walk-in":
+            raise PermissionDenied("The default Walk-in payment method cannot be deleted.")
+        instance.delete()
+
+
+# =====================================================
+# AFFILIATES
+# =====================================================
+class AdminAffiliateListCreateView(AdminRequestMixin, generics.ListCreateAPIView):
+    queryset = Affiliate.objects.all().order_by("name")
+    serializer_class = AdminAffiliateSerializer
+    permission_classes = [IsAdminUser]
+
+
+class AdminAffiliateDetailView(AdminRequestMixin, generics.RetrieveUpdateDestroyAPIView):
+    queryset = Affiliate.objects.all()
+    serializer_class = AdminAffiliateSerializer
     permission_classes = [IsAdminUser]
 
 

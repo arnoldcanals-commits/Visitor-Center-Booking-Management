@@ -1,7 +1,8 @@
+from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 from api.models import Booking, BookingGuest, BaseModel
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import uuid, os
 import logging
 
@@ -11,6 +12,10 @@ logger = logging.getLogger(__name__)
 def random_filename(instance, filename):
     ext = os.path.splitext(filename)[1]
     return f"{uuid.uuid4().hex}{ext}"
+
+
+def payment_method_qr_filename(instance, filename):
+    return f"payment-methods/{random_filename(instance, filename)}"
 
 
 # =====================================================
@@ -30,7 +35,46 @@ class FeeType(BaseModel):
     name = models.CharField(max_length=100)
     description = models.TextField(blank=True, null=True)
     default_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    default_affiliate = models.ForeignKey(
+        "Affiliate",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="default_fee_types",
+    )
     is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.name
+
+
+class PaymentMethod(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    qr_code = models.FileField(
+        upload_to=payment_method_qr_filename,
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg", "webp"])],
+        blank=True,
+    )
+    is_active = models.BooleanField(default=True)
+    is_archived = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
+
+
+class Affiliate(BaseModel):
+    name = models.CharField(max_length=150)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    notes = models.TextField(blank=True)
+    default_commission_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
 
     def __str__(self):
         return self.name
@@ -102,7 +146,7 @@ class Bill(models.Model):
 
     qr_code = models.ImageField(upload_to="bill_qr/", null=True, blank=True)
 
-    payment_method = models.CharField(max_length=20, default="gcash")
+    payment_method = models.CharField(max_length=100, default="Walk-in")
     payment_status = models.CharField(max_length=20, default="unpaid")
 
     # ------------------------------
@@ -143,6 +187,8 @@ class Bill(models.Model):
         if is_new and self.booking and getattr(self.booking, "package", None):
             self.base_amount = self.booking.package.base_price
             self.total_amount = self.booking.package.base_price
+        if is_new and self.booking and self.booking.payment_method:
+            self.payment_method = self.booking.payment_method
 
         # Ensure timestamps are saved even with update_fields
         update_fields = kwargs.get("update_fields")
@@ -221,6 +267,30 @@ class BillItem(models.Model):
         related_name="items"
     )
 
+    affiliate = models.ForeignKey(
+        Affiliate,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bill_items",
+    )
+    AFFILIATE_COMMISSION_TYPE_CHOICES = [
+        ("full_amount", "Full item amount"),
+        ("percentage", "Percentage"),
+    ]
+    affiliate_commission_type = models.CharField(
+        max_length=20,
+        choices=AFFILIATE_COMMISSION_TYPE_CHOICES,
+        default="full_amount",
+    )
+    affiliate_commission_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
+
     item_type = models.CharField(
         max_length=10,
         choices=ITEM_TYPE_CHOICES,
@@ -272,6 +342,21 @@ class BillItem(models.Model):
     def save(self, *args, **kwargs):
         is_new = self.pk is None
 
+        if not self.affiliate_id:
+            self.affiliate_commission_type = "full_amount"
+            self.affiliate_commission_rate = None
+        elif self.affiliate_commission_type == "percentage":
+            if self.affiliate_commission_rate is None:
+                self.affiliate_commission_rate = (
+                    self.affiliate.default_commission_rate
+                )
+            if self.affiliate_commission_rate is None:
+                raise ValueError(
+                    "Percentage commission requires an affiliate default or item rate."
+                )
+        else:
+            self.affiliate_commission_rate = None
+
         if self.booking_guest:
             if self.booking_guest.booking_id != self.bill.booking_id:
                 raise ValueError("Guest does not belong to this bill’s booking")
@@ -293,8 +378,9 @@ class BillItem(models.Model):
             if (
                 self.activity.package_id != booking.package_id
                 or not booking.selected_activities.filter(pk=self.activity_id).exists()
+                or not self.booking_guest.activities.filter(pk=self.activity_id).exists()
             ):
-                raise ValueError("Activity must be selected for the guest's booking")
+                raise ValueError("Activity must be selected for this booking guest")
             self.description = self.activity.name
             self.base_amount = (
                 self.activity.extra_price if self.base_amount is None else self.base_amount
@@ -307,6 +393,12 @@ class BillItem(models.Model):
         discount = Decimal(str(self.discount_amount or 0))
         self.final_amount = max(base - discount, Decimal("0.00"))
 
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {
+                "affiliate_commission_type",
+                "affiliate_commission_rate",
+            }
+
         super().save(*args, **kwargs)
 
         if is_new:
@@ -314,3 +406,21 @@ class BillItem(models.Model):
 
     def __str__(self):
         return f"{self.description} – {self.final_amount}"
+
+    @property
+    def affiliate_commission_amount(self):
+        if not self.affiliate_id:
+            return Decimal("0.00")
+        if self.affiliate_commission_type == "full_amount":
+            return Decimal(str(self.final_amount or 0)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        if self.affiliate_commission_rate is None:
+            raise ValueError(
+                "Percentage commission is missing its saved commission rate."
+            )
+        return (
+            Decimal(str(self.final_amount or 0))
+            * Decimal(str(self.affiliate_commission_rate))
+            / Decimal("100")
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

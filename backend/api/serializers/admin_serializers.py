@@ -55,6 +55,7 @@ class AdminBaseSerializer(serializers.ModelSerializer):
 
 class AdminTokenObtainPairSerializer(TokenObtainPairSerializer):
     def validate(self, attrs):
+        attrs["email"] = attrs["email"].strip().lower()
         email = attrs.get("email")
         password = attrs.get("password")
 
@@ -91,6 +92,15 @@ class AdminUserSerializer(AdminBaseSerializer):
             "is_email_verified"
             ,
         ]
+
+    def validate_email(self, value):
+        email = value.strip().lower()
+        users = User.objects.filter(email__iexact=email)
+        if self.instance:
+            users = users.exclude(pk=self.instance.pk)
+        if users.exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return email
 
 
 # ============================================================

@@ -109,25 +109,27 @@
   <div class="payment">
     <h3>Payment</h3>
     <p>
-      <strong>Payment Method:</strong> GCash<br>
+      <strong>Payment Method:</strong> {{ payment_method }}<br>
       <strong>Amount Due:</strong> ₱{{ total_amount }}
     </p>
 
     {% if payment.qr_code %}
       <div class="qr">
-        <p><strong>Scan to Pay via GCash</strong></p>
+        <p><strong>Scan to Pay via {{ payment_method }}</strong></p>
         <img
           src="file://{{ payment.qr_code.path }}"
-          alt="GCash QR Code"
+          alt="{{ payment_method }} QR Code"
           width="180"
         />
         <p style="font-size: 11px; margin-top: 6px;">
-          Use the GCash app to scan this QR code.<br>
+          Use {{ payment_method }} to scan this QR code.<br>
           Reference No: {{ bill_number }}
         </p>
       </div>
+    {% elif payment_method|lower == "walk-in" %}
+      <p><em>Pay in person. No QR code is required.</em></p>
     {% else %}
-      <p><em>GCash QR code not available.</em></p>
+      <p><em>No QR code is available for this payment method.</em></p>
     {% endif %}
   </div>
 

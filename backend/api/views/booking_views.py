@@ -72,6 +72,7 @@ class UserBookingViewSet(
             .prefetch_related(
                 "booking_guests__guest",
                 "booking_guests__qrcode",
+                "booking_guests__activities",
                 "reviews",
             )
             .order_by("-booking_date")

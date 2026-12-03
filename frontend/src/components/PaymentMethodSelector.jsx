@@ -1,49 +1,60 @@
-import {
-  Smartphone,
-  Wallet,
-  Banknote,
-  Building2,
-  CreditCard,
-  Globe,
-} from "lucide-react";
-
-export default function PaymentMethodSelector({ value, onChange }) {
-  const options = [
-    { key: "gcash", label: "GCash", icon: Smartphone, color: "text-blue-500" },
-    { key: "maya", label: "Maya", icon: Wallet, color: "text-green-600" },
-    { key: "cash", label: "Walk-in / Cash", icon: Banknote, color: "text-emerald-600" },
-    { key: "bank", label: "Bank Transfer", icon: Building2, color: "text-gray-700" },
-    { key: "paypal", label: "PayPal", icon: Globe, color: "text-blue-600" },
-    { key: "stripe", label: "Card (Stripe)", icon: CreditCard, color: "text-indigo-600" },
-  ];
+export default function PaymentMethodSelector({
+  value,
+  onChange,
+  options = [],
+  error = "",
+}) {
+  const selectedMethod = options.find((method) => method.name === value);
 
   return (
     <div className="mt-4">
-      
+      {error && (
+        <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
 
-      <div className="grid grid-cols-2 gap-3">
-        {options.map((opt) => {
-          const Icon = opt.icon;
-
-          return (
+      {options.length === 0 ? (
+        <p className="text-sm text-gray-600 dark:text-slate-300">
+          No payment methods are currently available.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {options.map((method) => (
             <label
-              key={opt.key}
-              className="flex items-center gap-2 p-2 border rounded-lg cursor-pointer hover:bg-gray-50 text-black dark:text-white"
+              key={method.id}
+              className="flex items-center gap-2 p-3 border rounded-lg cursor-pointer hover:bg-gray-50 text-gray-900 dark:text-white dark:hover:bg-slate-700"
             >
               <input
                 type="radio"
                 name="payment"
-                value={opt.key}
-                checked={value === opt.key}
-                onChange={(e) => onChange(e.target.value)}
+                value={method.name}
+                checked={value === method.name}
+                onChange={() => onChange(method.name)}
               />
-
-              <Icon size={18} className={opt.color} />
-              {opt.label}
+              <span>{method.name}</span>
             </label>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
+
+      {selectedMethod?.qr_code && (
+        <div className="mt-4 flex flex-col items-center rounded-lg border border-gray-200 dark:border-slate-600 p-4">
+          <p className="mb-3 text-sm font-medium text-gray-800 dark:text-slate-100">
+            Scan to pay with {selectedMethod.name}
+          </p>
+          <img
+            src={selectedMethod.qr_code}
+            alt={`${selectedMethod.name} payment QR code`}
+            className="max-h-64 max-w-full rounded-md object-contain"
+          />
+        </div>
+      )}
+      {selectedMethod && !selectedMethod.qr_code && (
+        <p className="mt-4 text-sm text-gray-600 dark:text-slate-300">
+          Pay in person. No QR code is required for {selectedMethod.name}.
+        </p>
+      )}
     </div>
   );
 }

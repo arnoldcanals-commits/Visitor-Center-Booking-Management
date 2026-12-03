@@ -2,7 +2,6 @@ import moment from "moment";
 import { useContext } from "react";
 import { Clock } from "lucide-react";
 import { AdminDataContext } from "../../contexts/AdminDataContext";
-import { Link } from "react-router-dom";
 
 export default function BookingTable({
   bookings,
@@ -15,6 +14,7 @@ export default function BookingTable({
   handleStatusChange,
   setGuestModal,
   openAssignEvent,
+  onOpenBill,
 }) {
   const { updateItem } = useContext(AdminDataContext);
 
@@ -112,12 +112,18 @@ export default function BookingTable({
                   </p>
                   <p className="text-[10px] font-mono text-gray-400 mt-1 uppercase flex items-center gap-1">
                     Ref: 
-                    <Link 
-                      to={`/billing/${b.bill_reference}`} 
-                      className="text-blue-500 hover:text-blue-700 hover:underline transition-colors"
-                    >
-                      {b.bill_reference?.slice(-8) || "N/A"}
-                    </Link>
+                    {b.bill_reference ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenBill?.(b.id)}
+                        className="text-blue-500 hover:text-blue-700 hover:underline transition-colors"
+                        aria-label={`Open bill ${b.bill_reference}`}
+                      >
+                        {b.bill_reference.slice(-8)}
+                      </button>
+                    ) : (
+                      <span>N/A</span>
+                    )}
                   </p>
                 </div>
 
@@ -185,8 +191,22 @@ export default function BookingTable({
                     <span className="text-sm font-black text-blue-600">{b.guests?.length || 0}</span>
                     {b.guests?.length > 0 && (
                       <button
-                        onClick={() => { markAsRead(b); setGuestModal({ open: true, guests: b.guests, bookingId: b.id }); }}
-                        className="block text-[10px] text-blue-500 font-bold hover:underline"
+                        onClick={() => {
+                          markAsRead(b);
+                          setGuestModal({
+                            open: true,
+                            guests: b.guests.map((guest) => ({
+                              ...guest,
+                              age: guest.age ?? "",
+                              gender: String(guest.gender || "").toLowerCase(),
+                              local: Boolean(guest.local),
+                              uploaded_image: null,
+                              remove_document: false,
+                            })),
+                            bookingId: b.id,
+                          });
+                        }}
+                        className="block text-[10px] font-bold text-[var(--accent)] hover:underline"
                       >
                         View
                       </button>

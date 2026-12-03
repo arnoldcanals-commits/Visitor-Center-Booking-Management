@@ -132,6 +132,10 @@ def generate_bill_pdf(bill):
             charges,
             Spacer(1, 12),
             Paragraph(f"Total: {_format_money(bill.total_amount)}", right_style),
+            Paragraph(
+                f"Payment Method: {_paragraph_text(bill.payment_method)}",
+                styles["Normal"],
+            ),
         ]
     )
 
@@ -141,7 +145,10 @@ def generate_bill_pdf(bill):
         story.extend(
             [
                 Spacer(1, 12),
-                Paragraph("Scan to pay via GCash", center_style),
+                Paragraph(
+                    f"Scan to pay via {_paragraph_text(bill.payment_method)}",
+                    center_style,
+                ),
                 qr_image,
                 Paragraph(
                     f"Reference No: {_paragraph_text(bill.reference_no)}",

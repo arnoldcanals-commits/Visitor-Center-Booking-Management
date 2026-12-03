@@ -25,6 +25,7 @@ from ..models import (
 # ============================================================
 class StaffTokenObtainPairSerializer(TokenObtainPairSerializer):
     def validate(self, attrs):
+        attrs["email"] = attrs["email"].strip().lower()
         email = attrs.get("email")
         password = attrs.get("password")
         user = authenticate(email=email, password=password)

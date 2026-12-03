@@ -119,6 +119,7 @@ urlpatterns = [
     # ========================================================
     path("site_admin/bookings/", AdminBookingListCreateView.as_view(), name="admin-bookings"),
     path("site_admin/bookings/<int:pk>/", AdminBookingDetailView.as_view(), name="admin-booking-detail"),
+    path("site_admin/bookings/<int:pk>/guests/", AdminBookingGuestsView.as_view(), name="admin-booking-guests"),
 
     # ========================================================
     # TOUR PACKAGES & EVENTS

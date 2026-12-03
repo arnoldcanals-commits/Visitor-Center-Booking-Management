@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from ..models import (
+    Activity,
     Booking,
     Guest,
     BookingGuest,
@@ -109,6 +110,7 @@ class GuestSerializer(serializers.ModelSerializer):
 class BookingGuestSerializer(serializers.ModelSerializer):
     guest = GuestSerializer(read_only=True)
     qrcode = QRCodeSerializer(read_only=True)
+    activities = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
 
     class Meta:
         model = BookingGuest
@@ -116,6 +118,7 @@ class BookingGuestSerializer(serializers.ModelSerializer):
             "id",
             "guest",
             "qrcode",
+            "activities",
             "created_at",
         ]
         read_only_fields = fields
@@ -123,10 +126,16 @@ class BookingGuestSerializer(serializers.ModelSerializer):
 
 class BookingGuestCreateSerializer(serializers.ModelSerializer):
     guest = serializers.PrimaryKeyRelatedField(queryset=Guest.objects.all())
+    activities = serializers.PrimaryKeyRelatedField(
+        queryset=Activity.objects.filter(is_active=True),
+        many=True,
+        required=False,
+        write_only=True,
+    )
 
     class Meta:
         model = BookingGuest
-        fields = ["guest"]
+        fields = ["guest", "activities"]
 
 
 # ============================================================
@@ -353,6 +362,7 @@ class BookingSerializer(serializers.ModelSerializer):
         write_only=True,
         required=False,
     )
+    payment_method = serializers.CharField(required=False, allow_blank=True, max_length=100)
 
     class Meta:
         model = Booking
@@ -363,6 +373,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "event",
             "check_in",
             "check_out",
+            "payment_method",
             "booking_date",
             "status",
             "assigned_guide",
@@ -391,11 +402,24 @@ class BookingSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         package = attrs.get("package")
         activities = attrs.get("selected_activities")
+        selected_activity_ids = {activity.id for activity in activities or []}
         if package and activities:
             invalid = [a for a in activities if a.package_id != package.id]
             if invalid:
                 raise serializers.ValidationError({
                     "activity_ids": "All selected activities must belong to the chosen package."
+                })
+        for guest_data in attrs.get("booking_guests", []):
+            guest_activities = guest_data.get("activities", [])
+            if any(activity.id not in selected_activity_ids for activity in guest_activities):
+                raise serializers.ValidationError({
+                    "guests": "Guest activities must also be selected for the booking."
+                })
+            if package and any(
+                activity.package_id != package.id for activity in guest_activities
+            ):
+                raise serializers.ValidationError({
+                    "guests": "All guest activities must belong to the chosen package."
                 })
         return attrs
 
@@ -414,10 +438,13 @@ class BookingSerializer(serializers.ModelSerializer):
             booking.selected_activities.set(activities)
 
         for guest_data in guests_data:
-            BookingGuest.objects.create(
+            guest_activities = guest_data.pop("activities", [])
+            booking_guest = BookingGuest.objects.create(
                 booking=booking,
                 **guest_data
             )
+            if guest_activities:
+                booking_guest.activities.set(guest_activities)
 
         return booking
 

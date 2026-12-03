@@ -3,11 +3,11 @@ import React, { useContext, useEffect, useState, useCallback, useRef } from "rea
 import {
   ClipboardList,
   CreditCard,
-  FileSignature,
   Loader2,
   AlertCircle,
   RefreshCw,
   Download,
+  Upload,
   Filter,
   ChevronLeft,
   ChevronRight,
@@ -36,6 +36,7 @@ export default function AdminPermitPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [signedUploads, setSignedUploads] = useState({});
 
   const pollRef = useRef(null);
 
@@ -53,7 +54,7 @@ export default function AdminPermitPage() {
         );
         setPermits(res.data.results);
         setCount(res.data.count);
-      } catch (err) {
+      } catch {
         setError("Couldn't load permits.");
       } finally {
         if (!silent) setLoading(false);
@@ -101,15 +102,41 @@ export default function AdminPermitPage() {
     }
   };
 
-  const markSigned = async (id) => {
-    const signedBy = window.prompt("Name of the signing head:");
-    if (!signedBy) return;
+  const updateSignedUpload = (id, field, value) => {
+    setSignedUploads((prev) => ({
+      ...prev,
+      [id]: { ...prev[id], [field]: value },
+    }));
+  };
+
+  const uploadSignedPermit = async (id) => {
+    const upload = signedUploads[id];
+    if (!upload?.file || !upload.signedBy?.trim()) {
+      setError("Select the signed PDF and enter the signing head's name.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("signed_pdf", upload.file);
+    formData.append("signed_by", upload.signedBy.trim());
     setActionLoadingId(id);
+    setError(null);
     try {
-      await api.post(`api/permits/${id}/sign/`, { signed_by: signedBy }, authHeaders);
+      await api.post(`api/permits/${id}/signed-document/`, formData, authHeaders);
+      setSignedUploads((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       await loadPermits({ silent: true });
     } catch (err) {
-      setError(err?.response?.data?.error || "Failed to confirm signature.");
+      const responseErrors = err?.response?.data;
+      setError(
+        responseErrors?.signed_pdf?.[0] ||
+          responseErrors?.signed_by?.[0] ||
+          responseErrors?.error ||
+          "Failed to upload the signed permit."
+      );
     } finally {
       setActionLoadingId(null);
     }
@@ -252,43 +279,66 @@ export default function AdminPermitPage() {
                 )}
 
                 {p.status === "generated" && (
-                  <>
+                  <div className="w-full space-y-3">
                     {p.generated_pdf && (
-                      
-                      <a     href={toAbsoluteUrl(p.generated_pdf)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 px-3 py-1.5 text-xs font-medium hover:border-neutral-300 dark:hover:border-neutral-700"
+                      <a
+                        href={toAbsoluteUrl(p.generated_pdf)}
+                        download={`permit_${p.id}.pdf`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 px-3 py-1.5 text-xs font-medium hover:border-neutral-300 dark:hover:border-neutral-700"
                       >
                         <Download size={13} />
-                        View PDF
+                        Download PDF to sign
                       </a>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => markSigned(p.id)}
-                      disabled={actionLoadingId === p.id}
-                      className="flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40 hover:opacity-90"
-                    >
-                      {actionLoadingId === p.id ? (
-                        <Loader2 size={13} className="animate-spin" />
-                      ) : (
-                        <FileSignature size={13} />
-                      )}
-                      Confirm signed
-                    </button>
-                  </>
+                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                      <input
+                        type="text"
+                        value={signedUploads[p.id]?.signedBy || ""}
+                        onChange={(event) =>
+                          updateSignedUpload(p.id, "signedBy", event.target.value)
+                        }
+                        placeholder="Signing head's name"
+                        aria-label={`Signing head's name for permit ${p.id}`}
+                        className="min-w-0 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-transparent px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        onChange={(event) =>
+                          updateSignedUpload(
+                            p.id,
+                            "file",
+                            event.target.files?.[0] || null
+                          )
+                        }
+                        aria-label={`Signed PDF for permit ${p.id}`}
+                        className="min-w-0 text-xs text-neutral-500 dark:text-neutral-400 file:mr-2 file:rounded-lg file:border-0 file:bg-neutral-100 dark:file:bg-neutral-800 file:px-2 file:py-1.5"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => uploadSignedPermit(p.id)}
+                        disabled={actionLoadingId === p.id}
+                        className="flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40 hover:opacity-90"
+                      >
+                        {actionLoadingId === p.id ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <Upload size={13} />
+                        )}
+                        Upload signed PDF
+                      </button>
+                    </div>
+                  </div>
                 )}
 
-                {p.status === "signed" && p.generated_pdf && (
-                  
-                  <a  href={p.generated_pdf}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                {p.status === "signed" && (p.signed_pdf || p.generated_pdf) && (
+                  <a
+                    href={toAbsoluteUrl(p.signed_pdf || p.generated_pdf)}
+                    download={`permit_${p.id}_signed.pdf`}
                     className="flex items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 px-3 py-1.5 text-xs font-medium hover:border-neutral-300 dark:hover:border-neutral-700"
                   >
                     <Download size={13} />
-                    View signed permit
+                    Download signed permit
                   </a>
                 )}
               </div>

@@ -28,6 +28,7 @@ class Permit(BaseModel):
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending_payment")
     generated_pdf = models.FileField(upload_to="permits/", blank=True, null=True)
+    signed_pdf = models.FileField(upload_to="permits/signed/", blank=True, null=True)
 
     fee_amount = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     payment_reference = models.CharField(max_length=100, blank=True)

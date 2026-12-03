@@ -6,11 +6,13 @@ const emptyForm = {
   name: "",
   description: "",
   default_amount: "",
+  default_affiliate: "",
   is_active: true,
 };
 
 export default function FeesManager() {
   const [fees, setFees] = useState([]);
+  const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
 
@@ -25,8 +27,12 @@ export default function FeesManager() {
   const fetchFees = async () => {
     setLoading(true);
     try {
-      const res = await api.get("api/fee-types/");
-      setFees(res.data);
+      const [feeResponse, affiliateResponse] = await Promise.all([
+        api.get("api/site_admin/fee-types/"),
+        api.get("api/site_admin/affiliates/"),
+      ]);
+      setFees(feeResponse.data);
+      setAffiliates(affiliateResponse.data);
     } catch (err) {
       console.error("Failed to fetch fees:", err);
     } finally {
@@ -68,6 +74,9 @@ export default function FeesManager() {
       name: fee.name,
       description: fee.description || "",
       default_amount: fee.default_amount,
+      default_affiliate: fee.default_affiliate == null
+        ? ""
+        : String(fee.default_affiliate),
       is_active: fee.is_active,
     });
     setEditingId(fee.id);
@@ -88,10 +97,14 @@ export default function FeesManager() {
     setSaving(true);
 
     try {
+      const payload = {
+        ...form,
+        default_affiliate: form.default_affiliate || null,
+      };
       if (editingId) {
-        await api.put(`api/fee-types/${editingId}/`, form);
+        await api.put(`api/site_admin/fee-types/${editingId}/`, payload);
       } else {
-        await api.post("api/fee-types/", form);
+        await api.post("api/site_admin/fee-types/", payload);
       }
 
       closeModal();
@@ -110,7 +123,7 @@ export default function FeesManager() {
     if (!confirm("Delete this fee?")) return;
 
     try {
-      await api.delete(`api/fee-types/${id}/`);
+      await api.delete(`api/site_admin/fee-types/${id}/`);
       fetchFees();
     } catch (err) {
       console.error("Delete failed:", err);
@@ -122,7 +135,7 @@ export default function FeesManager() {
   // -------------------------
   const handleArchiveToggle = async (fee) => {
     try {
-      await api.patch(`api/fee-types/${fee.id}/`, { is_archived: !fee.is_archived });
+      await api.patch(`api/site_admin/fee-types/${fee.id}/`, { is_archived: !fee.is_archived });
       fetchFees();
     } catch (err) {
       console.error("Archive toggle failed:", err);
@@ -187,6 +200,14 @@ export default function FeesManager() {
                   <p className="text-sm text-[var(--accent)]">
                     ₱{fee.default_amount}
                   </p>
+                  {fee.default_affiliate && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      Default affiliate:{" "}
+                      {affiliates.find(
+                        (affiliate) => affiliate.id === fee.default_affiliate
+                      )?.name || "Affiliate"}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex gap-2">
@@ -281,6 +302,31 @@ export default function FeesManager() {
                 className="w-full border p-2 rounded dark:bg-gray-700 dark:text-gray-50 dark:border-gray-600"
                 required
               />
+
+              <label className="block text-sm font-medium">
+                Default Affiliate
+              </label>
+              <select
+                name="default_affiliate"
+                value={form.default_affiliate}
+                onChange={handleChange}
+                className="w-full border p-2 rounded dark:bg-gray-700 dark:text-gray-50 dark:border-gray-600"
+              >
+                <option value="">No default affiliate</option>
+                {affiliates
+                  .filter((affiliate) =>
+                    (affiliate.is_active && !affiliate.is_archived) ||
+                    String(affiliate.id) === form.default_affiliate
+                  )
+                  .map((affiliate) => (
+                    <option key={affiliate.id} value={String(affiliate.id)}>
+                      {affiliate.name}{!affiliate.is_active ? " (inactive)" : ""}
+                    </option>
+                  ))}
+              </select>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                New bill items using this fee will start with this affiliate. You can change it on the bill.
+              </p>
 
               <label className="flex items-center gap-2 text-sm">
                 <input

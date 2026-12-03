@@ -1,5 +1,6 @@
 import { useContext, useState, useMemo, useEffect } from "react";
 import { AdminDataContext } from "../contexts/AdminDataContext";
+import { AdminBillingContext } from "../contexts/AdminBillingContext";
 import moment from "moment";
 import BookingTable from "../components/booking/BookingTable";
 import BookingModal from "../components/booking/BookingModal";
@@ -8,6 +9,7 @@ import MessageBox from "../components/booking/MessageBox";
 import ImagePreview from "../components/booking/ImagePreview";
 import YearMonthFilter from "../components/booking/YearMonthFilter";
 import EventAssignModal from "../components/booking/EventAssignModal";
+import BillInfoModal from "../components/billing/BillInfoModal";
 import { Ticket } from "lucide-react";
 import AccentBadge from "../components/AccentBadge";
 const STATUS_CHOICES = [
@@ -18,6 +20,14 @@ const STATUS_CHOICES = [
   { value: "active", label: "Active", color: "bg-green-600" },
   { value: "rejected", label: "Rejected", color: "bg-red-600" },
 ];
+const STATUS_BORDER_COLORS = {
+  pending: "border-l-yellow-500",
+  approved: "border-l-blue-600",
+  cancelled: "border-l-red-600",
+  completed: "border-l-emerald-600",
+  active: "border-l-green-600",
+  rejected: "border-l-rose-600",
+};
 
 // How many entries per page to size the min-height against.
 // Keeps the table area stable whether a page has 1 row or a full page.
@@ -25,9 +35,18 @@ const ROW_HEIGHT_PX = 56; // approx height per table row, tune to your BookingTa
 const HEADER_HEIGHT_PX = 44; // approx height of the table header row
 
 export default function Bookings() {
-  const { adminData, createItem, updateItem, deleteItem, loading } = useContext(AdminDataContext);
+  const {
+    adminData,
+    createItem,
+    createItemWithResponse,
+    updateItem,
+    updateBookingGuests,
+    loading,
+  } = useContext(AdminDataContext);
+  const { bills } = useContext(AdminBillingContext);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeBillId, setActiveBillId] = useState(null);
   const [guestModal, setGuestModal] = useState({ open: false, guests: [], bookingId: null });
   const [eventModal, setEventModal] = useState({ open: false, booking: null, validEvents: [] });
   const [editing, setEditing] = useState(null);
@@ -35,7 +54,15 @@ export default function Bookings() {
   const [activeTab, setActiveTab] = useState("all");
   const [yearFilter, setYearFilter] = useState("");
   const [monthFilter, setMonthFilter] = useState("");
-  const [form, setForm] = useState({ tourist: "", check_in: "", check_out: "", total_amount: "", event: "" });
+  const [form, setForm] = useState({
+    tourist: "",
+    package: "",
+    check_in: moment().format("YYYY-MM-DDTHH:mm"),
+    check_out: "",
+    event: "",
+    status: "pending",
+    selected_activities: [],
+  });
   const [search, setSearch] = useState("");
   const [entriesPerPage, setEntriesPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
@@ -51,171 +78,30 @@ export default function Bookings() {
     setSelectedIds([]);
   }, [showArchived, activeTab]);
 
-  // -------------------- BOOKINGS TODAY --------------------
-  const bookingsTodayCount = useMemo(() => {
-    const today = moment();
-    return (adminData.bookings || []).filter((b) => {
-      if (!b.booking_date) return false;
-      return moment(b.booking_date).isSame(today, "day");
-    }).length;
-  }, [adminData.bookings]);
+  const bookingStatusStats = useMemo(() => {
+    const now = moment();
+    const visibleBookings = (adminData.bookings || []).filter(
+      (booking) => Boolean(booking.is_archived) === showArchived
+    );
 
-  const bookingsCount = useMemo(() => {
-  return (adminData.bookings || []).length;
-}, [adminData.bookings]);
+    return STATUS_CHOICES.map((status) => {
+      const matchingBookings = visibleBookings.filter(
+        (booking) => booking.status === status.value
+      );
+      const countInPeriod = (period) => matchingBookings.filter((booking) => {
+        const date = moment(booking.booking_date || booking.created_at);
+        return date.isValid() && date.isSame(now, period);
+      }).length;
 
-const bookingsPendingCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => b.status === "pending").length;
-}, [adminData.bookings]);
-
-const bookingsRejectedCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => b.status === "rejected").length;
-}, [adminData.bookings]);
-
-
-const today = new Date();
-
-// ==========================================
-// PENDING BOOKINGS
-// ==========================================
-
-const bookingsPendingTodayCount = useMemo(() => {
-  const today = moment();
-  return (adminData.bookings || []).filter((b) => {
-    if (!b.booking_date) return false;
-    if (b.status !== "pending") return false;
-    return moment(b.booking_date).isSame(today, "day");
-  }).length;
-}, [adminData.bookings]);
-
-
-const bookingsPendingThisMonthCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "pending" && d.getMonth() === today.getMonth() && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsPendingThisYearCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "pending" && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-
-// ==========================================
-// APPROVED BOOKINGS
-// ==========================================
-const bookingsApprovedTodayCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "approved" && d.toDateString() === today.toDateString();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsApprovedThisMonthCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "approved" && d.getMonth() === today.getMonth() && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsApprovedThisYearCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "approved" && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-
-// ==========================================
-// COMPLETED BOOKINGS
-// ==========================================
-const bookingsCompletedTodayCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "completed" && d.toDateString() === today.toDateString();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsCompletedThisMonthCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "completed" && d.getMonth() === today.getMonth() && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsCompletedThisYearCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "completed" && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-
-// ==========================================
-// CANCELLED BOOKINGS
-// ==========================================
-const bookingsCancelledTodayCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "cancelled" && d.toDateString() === today.toDateString();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsCancelledThisMonthCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "cancelled" && d.getMonth() === today.getMonth() && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsCancelledThisYearCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "cancelled" && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-
-// ==========================================
-// REJECTED BOOKINGS
-// ==========================================
-const bookingsRejectedTodayCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "rejected" && d.toDateString() === today.toDateString();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsRejectedThisMonthCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "rejected" && d.getMonth() === today.getMonth() && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsRejectedThisYearCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => {
-    const d = new Date(b.createdAt);
-    return b.status === "rejected" && d.getFullYear() === today.getFullYear();
-  }).length;
-}, [adminData.bookings]);
-
-const bookingsApprovedCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => b.status === "approved").length;
-}, [adminData.bookings]);
-
-const bookingsCompletedCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => b.status === "completed").length;
-}, [adminData.bookings]);
-
-const bookingsCancelledCount = useMemo(() => {
-  return (adminData.bookings || []).filter((b) => b.status === "cancelled").length;
-}, [adminData.bookings]);
-
-
+      return {
+        ...status,
+        total: matchingBookings.length,
+        today: countInPeriod("day"),
+        month: countInPeriod("month"),
+        year: countInPeriod("year"),
+      };
+    });
+  }, [adminData.bookings, showArchived]);
 
   // -------------------- FILTERED BOOKINGS --------------------
   const filteredBookings = useMemo(() => {
@@ -294,27 +180,35 @@ const bookingsCancelledCount = useMemo(() => {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ tourist: "", check_in: "", check_out: "", total_amount: "", event: "" });
+    setForm({
+      tourist: "",
+      package: "",
+      check_in: moment().format("YYYY-MM-DDTHH:mm"),
+      check_out: "",
+      event: "",
+      status: "pending",
+      selected_activities: [],
+    });
     setIsModalOpen(true);
   };
 
   const openEdit = (item) => {
     setEditing(item.id);
     setForm({
-      tourist: item.tourist || "",
-      check_in: item.check_in || "",
-      check_out: item.check_out || "",
-      total_amount: item.total_amount || "",
-      event: item.event || "",
+      tourist: item.tourist ? String(item.tourist) : "",
+      package: item.package ? String(item.package) : "",
+      check_in: item.check_in ? moment(item.check_in).format("YYYY-MM-DDTHH:mm") : "",
+      check_out: item.check_out ? moment(item.check_out).format("YYYY-MM-DDTHH:mm") : "",
+      event: item.event ? String(item.event) : "",
+      status: item.status || "pending",
+      selected_activities: (item.selected_activities || []).map(String),
     });
     setIsModalOpen(true);
   };
 
-  const handleSave = async () => {
-    if (!confirm(editing ? "Save changes to this booking?" : "Create new booking?")) return;
-    if (editing) await updateItem("bookings", editing, form);
-    else await createItem("bookings", form);
-    setIsModalOpen(false);
+  const handleSave = async (payload) => {
+    if (editing) return updateItem("bookings", editing, payload);
+    return createItem("bookings", payload);
   };
 
   const handleArchive = async (id) => {
@@ -346,24 +240,34 @@ const bookingsCancelledCount = useMemo(() => {
   const openAssignEvent = (booking) => {
     if (!booking.package) return;
     const validEvents = (adminData.events || []).filter((ev) => {
-      if (ev.package !== booking.package) return false;
+      if (String(ev.package) !== String(booking.package)) return false;
+      if (ev.is_archived || ev.is_active === false) return false;
+      if (ev.is_full && String(ev.id) !== String(booking.event)) return false;
       const eventStart = moment(ev.start_date);
       const eventEnd = moment(ev.end_date);
-      const checkIn = moment(booking.check_in);
-      const checkOut = moment(booking.check_out);
-      const daysDiffStart = Math.abs(checkIn.diff(eventStart, "days"));
-      const daysDiffEnd = Math.abs(checkOut.diff(eventEnd, "days"));
-      return daysDiffStart <= 3 && daysDiffEnd <= 3;
+      const checkIn = moment(booking.check_in).startOf("day");
+      const checkOut = moment(booking.check_out || booking.check_in).endOf("day");
+      return eventStart.isSameOrBefore(checkOut.clone().add(3, "days")) &&
+        eventEnd.isSameOrAfter(checkIn.clone().subtract(3, "days"));
     });
     setEventModal({ open: true, booking, validEvents });
   };
 
   const assignEventToBooking = async (event) => {
-    if (!eventModal.booking) return;
-    const updatedBooking = { ...eventModal.booking, event: event.id, read_byStaff: true };
-    await updateItem("bookings", eventModal.booking.id, updatedBooking);
-    setEventModal({ open: false, booking: null, validEvents: [] });
+    if (!eventModal.booking) return false;
+    return updateItem("bookings", eventModal.booking.id, {
+      event: event.id,
+      read_byStaff: true,
+    });
   };
+
+  const openBillForBooking = (bookingId) => {
+    const bill = bills.find(
+      (item) => String(item.booking_id ?? item.booking) === String(bookingId)
+    );
+    if (bill) setActiveBillId(bill.id);
+  };
+  const activeBill = bills.find((bill) => bill.id === activeBillId);
 
   if (loading) return <div>Loading bookings...</div>;
 
@@ -407,81 +311,37 @@ const bookingsCancelledCount = useMemo(() => {
   </div>
 
   {/* ROW 2: Booking's Today Counter */}
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 w-full">
-  {/* Pending Bookings */}
-  <div className="dark:bg-gray-800 dark:text-white bg-white rounded-xl shadow p-4 flex flex-col justify-between min-w-0 ">
-    <div className="flex items-center justify-between gap-2 mb-3">
-      <h3 className="font-semibold text-gray-700 text-sm truncate dark:text-white">Pending</h3>
-      <span className="text-xs bg-gray-100 text-gray-800 font-bold px-2 py-0.5 rounded-full">{bookingsPendingCount}</span>
-    </div>
-    <div className="flex items-center justify-between text-xs text-gray-500 border-t pt-2">
-      <div>T: <span className="font-semibold dark:text-white text-black">{bookingsPendingTodayCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>M: <span className="font-semibold dark:text-white text-black">{bookingsPendingThisMonthCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>Y: <span className="font-semibold dark:text-white text-black">{bookingsPendingThisYearCount}</span></div>
-    </div>
-  </div>
-
-  {/* Approved Bookings */}
-  <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-4 flex flex-col justify-between min-w-0">
-    <div className="flex items-center justify-between gap-2 mb-3">
-      <h3 className="font-semibold text-gray-700 text-sm truncate dark:text-white">Approved</h3>
-      <span className="text-xs bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full">{bookingsApprovedCount}</span>
-    </div>
-    <div className=" flex items-center justify-between text-xs text-gray-500 border-t pt-2">
-      <div>T: <span className="font-semibold dark:text-white text-black">{bookingsApprovedTodayCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>M: <span className="font-semibold dark:text-white text-black">{bookingsApprovedThisMonthCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>Y: <span className="font-semibold dark:text-white text-black">{bookingsApprovedThisYearCount}</span></div>
-    </div>
-  </div>
-
-  {/* Completed Bookings */}
-  <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-4 flex flex-col justify-between min-w-0">
-    <div className="flex items-center justify-between gap-2 mb-3">
-      <h3 className="font-semibold text-gray-700 text-sm truncate dark:text-white">Completed</h3>
-      <span className="text-xs bg-blue-50 text-blue-700 font-bold px-2 py-0.5 rounded-full">{bookingsCompletedCount}</span>
-    </div>
-    <div className="flex items-center justify-between text-xs text-gray-500 border-t pt-2">
-      <div>T: <span className="font-semibold dark:text-white text-black">{bookingsCompletedTodayCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>M: <span className="font-semibold dark:text-white text-black">{bookingsCompletedThisMonthCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>Y: <span className="font-semibold dark:text-white text-black">{bookingsCompletedThisYearCount}</span></div>
-    </div>
-  </div>
-
-  {/* Cancelled Bookings */}
-  <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-4 flex flex-col justify-between min-w-0">
-    <div className="flex items-center justify-between gap-2 mb-3">
-      <h3 className="font-semibold text-gray-700 text-sm truncate dark:text-white">Cancelled</h3>
-      <span className="text-xs bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded-full">{bookingsCancelledCount}</span>
-    </div>
-    <div className="flex items-center justify-between text-xs text-gray-500 border-t pt-2">
-      <div>T: <span className="font-semibold dark:text-white text-black">{bookingsCancelledTodayCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>M: <span className="font-semibold dark:text-white text-black">{bookingsCancelledThisMonthCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>Y: <span className="font-semibold dark:text-white text-black">{bookingsCancelledThisYearCount}</span></div>
-    </div>
-  </div>
-
-  {/* Rejected Bookings */}
-  <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-4 flex flex-col justify-between min-w-0">
-    <div className="flex items-center justify-between gap-2 mb-3">
-      <h3 className="font-semibold text-gray-700 text-sm truncate dark:text-white">Rejected</h3>
-      <span className="text-xs bg-rose-50 text-rose-700 font-bold px-2 py-0.5 rounded-full">{bookingsRejectedCount}</span>
-    </div>
-    <div className="flex items-center justify-between text-xs text-gray-500 border-t pt-2">
-      <div>T: <span className="font-semibold dark:text-white text-black">{bookingsRejectedTodayCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>M: <span className="font-semibold dark:text-white text-black">{bookingsRejectedThisMonthCount}</span></div>
-      <div className="text-gray-300">|</div>
-      <div>Y: <span className="font-semibold dark:text-white text-black">{bookingsRejectedThisYearCount}</span></div>
-    </div>
-  </div>
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4 w-full">
+  {bookingStatusStats.map((stat) => (
+    <button
+      key={stat.value}
+      type="button"
+      aria-pressed={activeTab === stat.value}
+      onClick={() => {
+        setActiveTab(activeTab === stat.value ? "all" : stat.value);
+        setCurrentPage(1);
+      }}
+      className={`min-w-0 rounded-xl border-l-4 bg-white p-4 text-left shadow transition hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40 dark:bg-gray-800 ${
+        STATUS_BORDER_COLORS[stat.value]
+      } ${activeTab === stat.value ? "ring-2 ring-[var(--accent)]/50" : ""}`}
+    >
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="truncate text-sm font-semibold text-gray-700 dark:text-white">
+          {stat.label}
+        </h3>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-bold text-white ${stat.color}`}>
+          {stat.total}
+        </span>
+      </div>
+      <div className="flex items-center justify-between border-t border-gray-100 pt-2 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-300">
+        <span title="Today">T: <strong className="text-gray-900 dark:text-white">{stat.today}</strong></span>
+        <span aria-hidden="true">|</span>
+        <span title="This month">M: <strong className="text-gray-900 dark:text-white">{stat.month}</strong></span>
+        <span aria-hidden="true">|</span>
+        <span title="This year">Y: <strong className="text-gray-900 dark:text-white">{stat.year}</strong></span>
+      </div>
+    </button>
+  ))}
 </div>
 
   {/* ROW 3: Filters (Search, Dropdowns, and Year/Month Filter) */}
@@ -559,6 +419,7 @@ const bookingsCancelledCount = useMemo(() => {
           totalPages={totalPages}
           setCurrentPage={setCurrentPage}
           openAssignEvent={openAssignEvent}
+          onOpenBill={openBillForBooking}
         />
       </div>
 
@@ -625,21 +486,34 @@ const bookingsCancelledCount = useMemo(() => {
         handleSave={handleSave}
         editing={editing}
         users={adminData.users}
+        packages={adminData.packages}
+        activities={adminData.activities}
         events={adminData.events}
+        statusChoices={STATUS_CHOICES}
       />
 
       <GuestModal
         guestModal={guestModal}
         setGuestModal={setGuestModal}
-        updateItem={updateItem}
+        saveGuests={updateBookingGuests}
       />
 
       <EventAssignModal
         eventModal={eventModal}
         setEventModal={setEventModal}
         assignEvent={assignEventToBooking}
-        createItem={createItem}
+        createItemWithResponse={createItemWithResponse}
+        qualifications={adminData.qualifications}
+        permitTypes={adminData.permit_types}
+        guides={(adminData.users || []).filter((user) => user.role === "tour_guide")}
       />
+
+      {activeBill && (
+        <BillInfoModal
+          bill={activeBill}
+          onClose={() => setActiveBillId(null)}
+        />
+      )}
 
       <MessageBox messageBox={messageBox} setMessageBox={setMessageBox} />
       <ImagePreview image={imagePreview} close={() => setImagePreview(null)} />

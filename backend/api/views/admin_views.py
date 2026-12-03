@@ -1,8 +1,13 @@
+import json
+
+from django.db import transaction
+from django.shortcuts import get_object_or_404
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from rest_framework import generics, serializers
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAdminUser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework import status
 
 from ..audit import AuditActorMixin
@@ -10,12 +15,13 @@ from ..models import *
 from ..serializers import *
 
 # ================= BILLING (DO NOT TOUCH) ===================
-from billing.models import Bill, BillItem, BillTemplate, FeeType
+from billing.models import Affiliate, Bill, BillItem, BillTemplate, FeeType
 from billing.serializers.admin import (
     AdminBillSerializer,
     AdminBillItemSerializer,
     AdminBillTemplateSerializer,
     AdminFeeTypeSerializer,
+    AdminAffiliateSerializer,
 )
 
 # ============================================================
@@ -100,6 +106,9 @@ class AdminAllDataView(AdminBaseView, APIView):
                 ).prefetch_related("event_stations__station"),
                 many=True, context=context
             ).data,
+            "activities": AdminActivitySerializer(
+                Activity.objects.all(), many=True, context=context
+            ).data,
             "permits": AdminPermitSerializer(Permit.objects.all(), many=True, context=context).data,
             "reports": AdminReportSerializer(Report.objects.all(), many=True, context=context).data,
             "notifications": AdminNotificationSerializer(Notification.objects.all(), many=True, context=context).data,
@@ -117,9 +126,22 @@ class AdminAllDataView(AdminBaseView, APIView):
                 many=True,
                 context=context,
             ).data,
-            "bill_items": AdminBillItemSerializer(BillItem.objects.all(), many=True, context=context).data,
+            "bill_items": AdminBillItemSerializer(
+                BillItem.objects.select_related(
+                    "affiliate",
+                    "booking_guest__guest",
+                    "fee_type",
+                ),
+                many=True,
+                context=context,
+            ).data,
             "bill_templates": AdminBillTemplateSerializer(BillTemplate.objects.all(), many=True, context=context).data,
             "fee_types": AdminFeeTypeSerializer(FeeType.objects.all(), many=True, context=context).data,
+            "affiliates": AdminAffiliateSerializer(
+                Affiliate.objects.all().order_by("name"),
+                many=True,
+                context=context,
+            ).data,
             "qualifications": AdminQualificationSerializer(Qualification.objects.all(), many=True, context=context).data,
             "permit_types": AdminPermitTypeSerializer(PermitType.objects.all(), many=True, context=context).data,
             "stations": AdminStationSerializer(Station.objects.all(), many=True, context=context).data,
@@ -184,6 +206,112 @@ class AdminBookingDetailView(AdminRetrieveUpdateDestroyView):
     # accidental data loss during standard updates.
 
 
+class AdminBookingGuestsView(AdminBaseView, APIView):
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+
+    def patch(self, request, pk):
+        booking = get_object_or_404(Booking, pk=pk)
+        if "guests" not in request.data:
+            raise serializers.ValidationError(
+                {"guests": "This field is required."}
+            )
+        guests_data = request.data.get("guests")
+        if isinstance(guests_data, str):
+            try:
+                guests_data = json.loads(guests_data)
+            except json.JSONDecodeError as error:
+                raise serializers.ValidationError(
+                    {"guests": "Expected a JSON array of guests."}
+                ) from error
+        if not isinstance(guests_data, list):
+            raise serializers.ValidationError(
+                {"guests": "Expected a JSON array of guests."}
+            )
+
+        booking_links = {
+            link.guest_id: link
+            for link in booking.booking_guests.select_related("guest")
+        }
+        prepared_guests = []
+        seen_ids = set()
+        editable_fields = ("full_name", "age", "gender", "id_number", "local")
+
+        for index, guest_data in enumerate(guests_data):
+            if not isinstance(guest_data, dict):
+                raise serializers.ValidationError(
+                    {"guests": f"Guest entry {index + 1} must be an object."}
+                )
+
+            guest_id = guest_data.get("id")
+            guest = None
+            if guest_id not in (None, ""):
+                try:
+                    guest_id = int(guest_id)
+                except (TypeError, ValueError) as error:
+                    raise serializers.ValidationError(
+                        {"guests": f"Guest entry {index + 1} has an invalid ID."}
+                    ) from error
+                if guest_id not in booking_links:
+                    raise serializers.ValidationError(
+                        {"guests": f"Guest {guest_id} is not attached to this booking."}
+                    )
+                if guest_id in seen_ids:
+                    raise serializers.ValidationError(
+                        {"guests": f"Guest {guest_id} is listed more than once."}
+                    )
+                seen_ids.add(guest_id)
+                guest = booking_links[guest_id].guest
+
+            fields = {
+                field: guest_data[field]
+                for field in editable_fields
+                if field in guest_data
+            }
+            if guest_data.get("remove_document"):
+                fields["id_document"] = None
+            elif request.FILES.get(f"guest_document_{index}"):
+                fields["id_document"] = request.FILES[f"guest_document_{index}"]
+
+            serializer = AdminGuestSerializer(
+                guest,
+                data=fields,
+                partial=guest is not None,
+                context={"request": request},
+            )
+            serializer.is_valid(raise_exception=True)
+            prepared_guests.append((guest_id, serializer))
+
+        links_to_remove = [
+            link for guest_id, link in booking_links.items()
+            if guest_id not in seen_ids
+        ]
+        if links_to_remove and EventStationGuestCheck.objects.filter(
+            booking_guest__in=links_to_remove
+        ).exists():
+            raise serializers.ValidationError(
+                {"guests": "Guests with recorded station check-ins cannot be removed."}
+            )
+
+        saved_guests = []
+        with transaction.atomic():
+            for guest_id, serializer in prepared_guests:
+                if guest_id is None:
+                    guest = serializer.save(owner=booking.tourist)
+                    BookingGuest.objects.create(booking=booking, guest=guest)
+                else:
+                    guest = serializer.save()
+                saved_guests.append(guest)
+
+            for link in links_to_remove:
+                link.delete()
+
+        return Response({
+            "guests": AdminGuestSerializer(
+                saved_guests, many=True, context={"request": request}
+            ).data
+        })
+
+
 # ============================================================
 # TOUR PACKAGE & EVENT
 # ============================================================
@@ -197,10 +325,6 @@ class AdminTourPackageDetailView(AdminRetrieveUpdateDestroyView):
     queryset = TourPackage.objects.all()
     serializer_class = AdminTourPackageSerializer
 
-
-import json # Ensure this is at the top of your file
-
-# ... other views ...
 
 class AdminTourEventListCreateView(AdminListCreateView):
     serializer_class = AdminTourEventSerializer
@@ -344,6 +468,9 @@ class AdminReportView(AdminRetrieveUpdateDestroyView):
 class AdminReportListCreateView(AdminListCreateView):
     queryset = Report.objects.all()
     serializer_class = AdminReportSerializer
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
 
 # Keep your existing one for Detail/Update/Delete
 class AdminReportDetailView(AdminRetrieveUpdateDestroyView):

@@ -68,7 +68,10 @@ export const AuthProvider = ({ children }) => {
   const login = async (credentials) => {
     try {
       const { rememberMe = false, ...loginCredentials } = credentials;
-      const response = await api.post("api/staff/token/", loginCredentials);
+      const response = await api.post("api/staff/token/", {
+        ...loginCredentials,
+        email: loginCredentials.email?.trim().toLowerCase(),
+      });
       const data = response.data;
 
       if (!STAFF_ROLES.includes(data.role)) {

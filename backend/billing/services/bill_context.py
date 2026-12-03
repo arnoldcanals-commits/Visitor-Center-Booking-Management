@@ -14,6 +14,7 @@ def build_bill_context(bill):
         "items": bill.items.all(),
         "base_amount": bill.base_amount,
         "total_amount": bill.total_amount,
+        "payment_method": bill.payment_method,
 
         "payment": {
             "qr_code": bill.qr_code,

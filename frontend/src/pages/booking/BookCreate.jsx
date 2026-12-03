@@ -12,8 +12,6 @@ import {
   Package,
   Sparkles,
   Wallet,
-  Minus,
-  Plus,
   Check,
   Loader2,
 } from "lucide-react";
@@ -119,39 +117,6 @@ function StepIndicator({ steps, current, onJump }) {
 }
 
 /* =======================
-   Small quantity stepper (big touch targets)
-   ======================= */
-function QuantityStepper({ value, min = 1, max, onChange }) {
-  const btn =
-    "h-10 w-10 flex items-center justify-center rounded-full border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-gray-800 dark:text-slate-100 disabled:opacity-40 active:scale-95 transition";
-  return (
-    <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
-      <button
-        type="button"
-        className={btn}
-        onClick={() => onChange(Math.max(min, value - 1))}
-        disabled={value <= min}
-        aria-label="Fewer participants"
-      >
-        <Minus size={16} />
-      </button>
-      <span className="w-6 text-center font-semibold text-gray-900 dark:text-slate-100 tabular-nums">
-        {value}
-      </span>
-      <button
-        type="button"
-        className={btn}
-        onClick={() => onChange(Math.min(max, value + 1))}
-        disabled={value >= max}
-        aria-label="More participants"
-      >
-        <Plus size={16} />
-      </button>
-    </div>
-  );
-}
-
-/* =======================
    Page
    ======================= */
 export default function BookingPage() {
@@ -163,6 +128,8 @@ export default function BookingPage() {
   const [pkg, setPkg] = useState(null);
   const [user, setUser] = useState(null);
   const [userGuests, setUserGuests] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
+  const [paymentMethodsError, setPaymentMethodsError] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
@@ -174,9 +141,9 @@ export default function BookingPage() {
       startDate: start,
       endDate: addDays(start, 1),
       guests: [],
-      // [{ activity, participants }]
+      // [{ activity, guestIds }]
       activities: [],
-      paymentMethod: "gcash",
+      paymentMethod: "",
     };
   });
 
@@ -212,11 +179,32 @@ export default function BookingPage() {
     } catch {}
   }, []);
 
+  const fetchPaymentMethods = useCallback(async () => {
+    try {
+      const res = await api.get("api/payment-methods/");
+      const methods = Array.isArray(res.data) ? res.data : [];
+      setPaymentMethods(methods);
+      setPaymentMethodsError("");
+      setForm((current) => ({
+        ...current,
+        paymentMethod: methods.some((method) => method.name === current.paymentMethod)
+          ? current.paymentMethod
+          : methods.find((method) => method.name.toLowerCase() === "walk-in")?.name
+            || methods[0]?.name
+            || "",
+      }));
+    } catch (requestError) {
+      console.error("Could not load payment methods:", requestError);
+      setPaymentMethodsError("Payment methods could not be loaded. Please try again later.");
+    }
+  }, []);
+
   useEffect(() => {
     fetchPackage();
     fetchUser();
     fetchUserGuests();
-  }, [fetchPackage, fetchUser, fetchUserGuests]);
+    fetchPaymentMethods();
+  }, [fetchPackage, fetchUser, fetchUserGuests, fetchPaymentMethods]);
 
   useEffect(() => {
     if (descriptionEditor && pkg?.description) {
@@ -230,7 +218,7 @@ export default function BookingPage() {
   );
   const hasActivities = activeActivities.length > 0;
 
-  // Activities come after guests so we know the max number of participants
+  // Activities come after guests so activities can be assigned to specific guests.
   const steps = useMemo(
     () => [
       { key: "details", label: "Package", icon: Package },
@@ -249,16 +237,10 @@ export default function BookingPage() {
   const guestCount = form.guests.length;
   const billableGuests = Math.max(guestCount, 1);
 
-  // participants can never exceed the number of selected guests
-  const effectiveParticipants = useCallback(
-    (p) => Math.min(p, billableGuests),
-    [billableGuests]
-  );
-
   const baseTotal = pkg ? Number(pkg.base_price) * billableGuests : 0;
   const activitiesTotal = form.activities.reduce(
-    (sum, { activity, participants }) =>
-      sum + Number(activity.extra_price || 0) * effectiveParticipants(participants),
+    (sum, { activity, guestIds }) =>
+      sum + Number(activity.extra_price || 0) * guestIds.length,
     0
   );
   const total = baseTotal + activitiesTotal;
@@ -276,14 +258,13 @@ export default function BookingPage() {
       const guests = exists
         ? f.guests.filter((g) => g.id !== guest.id)
         : [...f.guests, guest];
-      const cap = Math.max(guests.length, 1);
+      const selectedGuestIds = new Set(guests.map((selectedGuest) => selectedGuest.id));
       return {
         ...f,
         guests,
-        // keep activity participant counts within the new guest count
         activities: f.activities.map((a) => ({
           ...a,
-          participants: Math.min(a.participants, cap),
+          guestIds: a.guestIds.filter((id) => selectedGuestIds.has(id)),
         })),
       };
     });
@@ -294,13 +275,13 @@ export default function BookingPage() {
     setForm((f) => {
       const allSelected = f.guests.length === userGuests.length;
       const guests = allSelected ? [] : [...userGuests];
-      const cap = Math.max(guests.length, 1);
+      const selectedGuestIds = new Set(guests.map((guest) => guest.id));
       return {
         ...f,
         guests,
         activities: f.activities.map((a) => ({
           ...a,
-          participants: Math.min(a.participants, cap),
+          guestIds: a.guestIds.filter((id) => selectedGuestIds.has(id)),
         })),
       };
     });
@@ -313,18 +294,27 @@ export default function BookingPage() {
         ? { ...f, activities: f.activities.filter((a) => a.activity.id !== activity.id) }
         : {
             ...f,
-            // default: everyone takes part, they can lower it
-            activities: [...f.activities, { activity, participants: billableGuests }],
+            activities: [
+              ...f.activities,
+              { activity, guestIds: f.guests.map((guest) => guest.id) },
+            ],
           };
     });
   };
 
-  const handleParticipantsChange = (activityId, participants) => {
+  const handleActivityGuestToggle = (activityId, guestId) => {
     setForm((f) => ({
       ...f,
-      activities: f.activities.map((a) =>
-        a.activity.id === activityId ? { ...a, participants } : a
-      ),
+      activities: f.activities.map((entry) => {
+        if (entry.activity.id !== activityId) return entry;
+        const selected = entry.guestIds.includes(guestId);
+        return {
+          ...entry,
+          guestIds: selected
+            ? entry.guestIds.filter((id) => id !== guestId)
+            : [...entry.guestIds, guestId],
+        };
+      }),
     }));
   };
 
@@ -345,6 +335,9 @@ export default function BookingPage() {
     }
     if (key === "guests" && form.guests.length === 0) {
       return "Select at least one guest to continue.";
+    }
+    if (key === "review" && !paymentMethods.some((method) => method.name === form.paymentMethod)) {
+      return paymentMethodsError || "No payment methods are currently available.";
     }
     return "";
   };
@@ -384,14 +377,16 @@ export default function BookingPage() {
       check_in: form.startDate.toISOString(),
       check_out: form.endDate.toISOString(),
       payment_method: form.paymentMethod,
-      guests: form.guests.map((g) => ({ guest: g.id })),
-      // kept for backwards compatibility with the current endpoint
-      activity_ids: form.activities.map((a) => a.activity.id),
-      // NEW: per-activity participant counts
-      activities: form.activities.map(({ activity, participants }) => ({
-        activity: activity.id,
-        participants: effectiveParticipants(participants),
+      guests: form.guests.map((guest) => ({
+        guest: guest.id,
+        activities: form.activities
+          .filter((entry) => entry.guestIds.includes(guest.id))
+          .map((entry) => entry.activity.id),
       })),
+      // kept for backwards compatibility with the current endpoint
+      activity_ids: form.activities
+        .filter((entry) => entry.guestIds.length > 0)
+        .map((entry) => entry.activity.id),
     };
 
     setSubmitting(true);
@@ -542,14 +537,13 @@ export default function BookingPage() {
         return (
           <div className="border rounded-xl p-4 sm:p-5 border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800">
             <p className="text-sm text-gray-600 dark:text-slate-300 mb-4">
-              Optional. Pick any activities, then set how many of your {guestCount}{" "}
-              {guestCount === 1 ? "guest" : "guests"} will join.
+              Optional. Choose activities, then select which guests will join each one.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {activeActivities.map((activity) => {
                 const entry = form.activities.find((a) => a.activity.id === activity.id);
                 const selected = !!entry;
-                const participants = entry ? effectiveParticipants(entry.participants) : 0;
+                const participants = entry ? entry.guestIds.length : 0;
                 const price = Number(activity.extra_price || 0);
 
                 return (
@@ -605,12 +599,22 @@ export default function BookingPage() {
                               : "Included"}
                           </p>
                         </div>
-                        <QuantityStepper
-                          value={participants}
-                          min={1}
-                          max={billableGuests}
-                          onChange={(v) => handleParticipantsChange(activity.id, v)}
-                        />
+                        <div className="space-y-2">
+                          {form.guests.map((guest) => (
+                            <label
+                              key={guest.id}
+                              className="flex items-center gap-2 text-sm text-gray-700 dark:text-slate-200"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={entry.guestIds.includes(guest.id)}
+                                onChange={() => handleActivityGuestToggle(activity.id, guest.id)}
+                                className="rounded border-gray-300 text-[var(--accent)] focus:ring-[var(--accent)]"
+                              />
+                              <span>{guest.full_name}</span>
+                            </label>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -658,8 +662,8 @@ export default function BookingPage() {
                   <span className="font-medium">{peso(baseTotal)}</span>
                 </div>
 
-                {form.activities.map(({ activity, participants }) => {
-                  const p = effectiveParticipants(participants);
+                {form.activities.map(({ activity, guestIds }) => {
+                  const p = guestIds.length;
                   const price = Number(activity.extra_price || 0);
                   return (
                     <div key={activity.id} className="flex justify-between gap-4">
@@ -688,6 +692,8 @@ export default function BookingPage() {
               <PaymentMethodSelector
                 value={form.paymentMethod}
                 onChange={(val) => setForm((prev) => ({ ...prev, paymentMethod: val }))}
+                options={paymentMethods}
+                error={paymentMethodsError}
               />
             </div>
           </div>

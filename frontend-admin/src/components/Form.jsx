@@ -18,7 +18,7 @@ function Form({ onSubmit }) {
     e.preventDefault();
     setLoading(true);
     try {
-      await onSubmit({ email, password, rememberMe });
+      await onSubmit({ email: email.trim().toLowerCase(), password, rememberMe });
     } finally {
       setLoading(false);
     }
@@ -55,8 +55,11 @@ function Form({ onSubmit }) {
           transition
         "
         type="email"
+        autoComplete="email"
+        autoCapitalize="none"
+        spellCheck={false}
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        onChange={(e) => setEmail(e.target.value.toLowerCase())}
         placeholder="Email address"
         required
       />

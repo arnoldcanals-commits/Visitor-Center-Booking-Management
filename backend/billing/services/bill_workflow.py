@@ -1,6 +1,6 @@
 from django.utils import timezone
 from .bill_pdf import attach_bill_pdf
-from billing.utils import generate_gcash_qr
+from .bill_qr import apply_payment_method_qr
 from billing.models import BillItem
 import logging
 
@@ -8,7 +8,6 @@ logger = logging.getLogger(__name__)
 
 
 def sync_booking_bill_items(bill):
-    activities = bill.booking.selected_activities.all()
     guests = bill.booking.booking_guests.select_related("guest")
 
     for booking_guest in guests:
@@ -25,7 +24,7 @@ def sync_booking_bill_items(bill):
                 discount_amount=0,
             )
 
-        for activity in activities:
+        for activity in booking_guest.activities.all():
             BillItem.objects.get_or_create(
                 bill=bill,
                 booking_guest=booking_guest,
@@ -55,9 +54,8 @@ def issue_bill(bill):
     if not bill.reference_no:
         bill.save(update_fields=["reference_no"])
 
-    # 4. Generate GCash QR if missing.
-    if not bill.qr_code:
-        bill.qr_code = generate_gcash_qr(bill)
+    # 4. Snapshot the QR uploaded for this payment method, if it has one.
+    if apply_payment_method_qr(bill):
         bill.save(update_fields=["qr_code"])
 
     # 5. Update bill status.
@@ -65,7 +63,7 @@ def issue_bill(bill):
     bill.issued_at = timezone.now()
     bill.save(update_fields=["status", "issued_at"])
 
-    logger.info("QR generated: %s", bool(bill.qr_code))
+    logger.info("Payment method QR available: %s", bool(bill.qr_code))
 
     # 6. Generate official PDF document.
     attach_bill_pdf(bill)

@@ -44,7 +44,9 @@ class UserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError("Email is required")
-        email = self.normalize_email(email)
+        email = self.normalize_email(email.strip()).lower()
+        if self.model._default_manager.using(self._db).filter(email__iexact=email).exists():
+            raise ValueError("A user with this email already exists.")
         user = self.model(email=email, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
@@ -105,6 +107,15 @@ class User(AbstractUser, BaseModel):
     REQUIRED_FIELDS = ["username"]
 
     objects = UserManager()
+
+    def save(self, *args, **kwargs):
+        normalized_email = self.email.strip().lower()
+        if normalized_email != self.email:
+            self.email = normalized_email
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {"email"}
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.username} ({self.role})"

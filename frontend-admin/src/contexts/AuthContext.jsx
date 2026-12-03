@@ -76,7 +76,10 @@ export const AuthProvider = ({ children }) => {
   const login = useCallback(async (credentials) => {
     try {
       const { rememberMe = false, ...loginCredentials } = credentials;
-      const response = await api.post("api/site_admin/token/", loginCredentials);
+      const response = await api.post("api/site_admin/token/", {
+        ...loginCredentials,
+        email: loginCredentials.email?.trim().toLowerCase(),
+      });
       const data = response.data;
       const decoded = jwtDecode(data.access);
 

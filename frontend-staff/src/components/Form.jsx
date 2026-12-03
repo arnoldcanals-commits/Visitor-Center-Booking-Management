@@ -4,7 +4,7 @@ import LoadingIndicator from "./LoadingIndicator";
 import { AuthContext } from "../contexts/AuthContext";
 import { showGlobalMessage } from "../utils/globalMessages";
 
-function Form({ onAuthSuccess }) {
+function Form() {
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
 
@@ -15,20 +15,6 @@ function Form({ onAuthSuccess }) {
   const [loading, setLoading] = useState(false);
 
   // =====================================================
-  // Role-based redirect
-  // =====================================================
-  const redirectByRole = (role) => {
-    switch (role) {
-      case "tour_guide":
-      case "station_staff":
-      case "staff":
-      case "admin":
-      default:
-        return "/dashboard";
-    }
-  };
-
-  // =====================================================
   // Submit
   // =====================================================
  const handleSubmit = async (e) => {
@@ -36,7 +22,7 @@ function Form({ onAuthSuccess }) {
   setLoading(true);
 
   try {
-    const user = await login({ email, password, rememberMe });
+    const user = await login({ email: email.trim().toLowerCase(), password, rememberMe });
 
     if (!user) {
       showGlobalMessage("Invalid credentials or unauthorized account.", "error");
@@ -89,8 +75,11 @@ function Form({ onAuthSuccess }) {
           transition
         "
         type="email"
+        autoComplete="email"
+        autoCapitalize="none"
+        spellCheck={false}
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        onChange={(e) => setEmail(e.target.value.toLowerCase())}
         placeholder="Email address"
         required
       />

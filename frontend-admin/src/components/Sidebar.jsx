@@ -29,6 +29,7 @@ const sections = [
       { name: "Packages", to: "/packages", icon: Clipboard },
       { name: "Events", to: "/events", icon: Calendar },
       { name: "Bookings", to: "/bookings", icon: Ticket },
+      { name: "Affiliates", to: "/affiliates", icon: Users },
       { name: "Transport", to: "/transport", icon: Ship },
     ],
   },

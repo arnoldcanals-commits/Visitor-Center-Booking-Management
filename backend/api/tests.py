@@ -9,11 +9,15 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from api.audit import audit_actor
+from api.serializers.user_serializers import RegisterSerializer
 from api.models import (
     Activity,
     Article,
     AuditLog,
     Booking,
+    BookingGuest,
+    Guest,
+    Report,
     TourEvent,
     TourPackage,
     TourPackageImage,
@@ -21,6 +25,33 @@ from api.models import (
 )
 from api.tasks import reject_pending_bookings_after_start
 from billing.models import Bill
+
+
+class EmailNormalizationTests(TestCase):
+    def test_create_user_stores_lowercase_email(self):
+        user = User.objects.create_user(
+            email="Visitor.Name@Example.COM",
+            username="visitor-name",
+            password="visitor-center-Test-91!",
+        )
+
+        self.assertEqual(user.email, "visitor.name@example.com")
+
+    def test_registration_rejects_case_insensitive_duplicate_email(self):
+        User.objects.create_user(
+            email="visitor@example.com",
+            username="existing-visitor",
+            password="visitor-center-Test-91!",
+        )
+        serializer = RegisterSerializer(data={
+            "username": "duplicate-visitor",
+            "email": "VISITOR@EXAMPLE.COM",
+            "password": "another-strong-Test-92!",
+            "password2": "another-strong-Test-92!",
+        })
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("email", serializer.errors)
 
 
 class PublicArticleTests(TestCase):
@@ -76,6 +107,213 @@ class PublicArticleTests(TestCase):
 
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data["content"], content)
+
+
+class BookingGuestActivityAssignmentTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="activity-booking@example.com",
+            username="activity-booking",
+            password="test-password",
+        )
+        self.package = TourPackage.objects.create(
+            name="Activity package",
+            digest="A short tour",
+            description="A tour with optional activities",
+            base_price="100.00",
+        )
+        self.activities = [
+            Activity.objects.create(
+                package=self.package,
+                name=name,
+                extra_price="15.00",
+            )
+            for name in ("Kayaking", "Snorkeling")
+        ]
+        self.guests = [
+            Guest.objects.create(
+                owner=self.user,
+                full_name=name,
+                age=25,
+                gender="other",
+            )
+            for name in ("Guest One", "Guest Two")
+        ]
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def booking_payload(self, guest_activities):
+        check_in = timezone.now() + timedelta(days=3)
+        return {
+            "package": self.package.id,
+            "check_in": check_in,
+            "check_out": check_in + timedelta(days=1),
+            "payment_method": "GCash",
+            "activity_ids": [activity.id for activity in self.activities],
+            "guests": [
+                {"guest": guest.id, "activities": activity_ids}
+                for guest, activity_ids in zip(self.guests, guest_activities)
+            ],
+        }
+
+    def test_booking_persists_selected_activities_for_each_guest(self):
+        response = self.client.post(
+            reverse("booking-create"),
+            self.booking_payload([[self.activities[0].id], [self.activities[1].id]]),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        booking = Booking.objects.get(pk=response.data["id"])
+        self.assertEqual(booking.payment_method, "GCash")
+        self.assertEqual(
+            set(
+                booking.booking_guests.get(guest=self.guests[0]).activities.values_list(
+                    "id", flat=True
+                )
+            ),
+            {self.activities[0].id},
+        )
+        self.assertEqual(
+            set(
+                booking.booking_guests.get(guest=self.guests[1]).activities.values_list(
+                    "id", flat=True
+                )
+            ),
+            {self.activities[1].id},
+        )
+        response_guest_activities = {
+            entry["guest"]["id"]: set(entry["activities"])
+            for entry in response.data["booking_guests"]
+        }
+        self.assertEqual(response_guest_activities[self.guests[0].id], {self.activities[0].id})
+        self.assertEqual(response_guest_activities[self.guests[1].id], {self.activities[1].id})
+
+    def test_guest_cannot_be_assigned_an_activity_not_selected_for_booking(self):
+        payload = self.booking_payload([[self.activities[0].id], []])
+        payload["activity_ids"] = [self.activities[1].id]
+
+        response = self.client.post(reverse("booking-create"), payload, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("guests", response.data)
+
+
+class AdminReportSaveTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            email="report-admin@example.com",
+            username="report-admin",
+            password="test-password",
+        )
+        self.admin.is_staff = True
+        self.admin.save(update_fields=["is_staff"])
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_admin_can_save_each_report_type_without_an_uploaded_file(self):
+        snapshot = {
+            "filters": {"period": "2026-11"},
+            "rows": [{"value": 12}],
+        }
+
+        for report_type in ("financial", "station", "travel", "affiliate"):
+            with self.subTest(report_type=report_type):
+                response = self.client.post(
+                    reverse("admin-report-list"),
+                    {
+                        "title": f"{report_type.title()} report",
+                        "report_type": report_type,
+                        "data_snapshot": snapshot,
+                    },
+                    format="json",
+                )
+
+                self.assertEqual(response.status_code, 201, response.data)
+                self.assertEqual(response.data["report_type"], report_type)
+                self.assertEqual(response.data["data_snapshot"], snapshot)
+                self.assertEqual(response.data["created_by"], self.admin.id)
+
+        self.assertEqual(Report.objects.filter(created_by=self.admin).count(), 4)
+
+
+class AdminBookingGuestsTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            email="booking-admin@example.com",
+            username="booking-admin",
+            password="test-password",
+        )
+        self.admin.is_staff = True
+        self.admin.save(update_fields=["is_staff"])
+        self.visitor = User.objects.create_user(
+            email="booking-visitor@example.com",
+            username="booking-visitor",
+            password="test-password",
+        )
+        self.package = TourPackage.objects.create(
+            name="Guest test tour",
+            digest="Short description",
+            description="Test package description",
+            base_price=100,
+        )
+        self.booking = Booking.objects.create(
+            tourist=self.visitor,
+            package=self.package,
+        )
+        self.guest = Guest.objects.create(
+            owner=self.visitor,
+            full_name="Original Guest",
+            age=25,
+            gender="female",
+        )
+        BookingGuest.objects.create(booking=self.booking, guest=self.guest)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_admin_can_edit_and_add_guests_to_booking(self):
+        response = self.client.patch(
+            reverse("admin-booking-guests", kwargs={"pk": self.booking.id}),
+            {
+                "guests": [
+                    {
+                        "id": self.guest.id,
+                        "full_name": "Updated Guest",
+                        "age": 26,
+                        "gender": "female",
+                        "id_number": "ID-123",
+                        "local": True,
+                    },
+                    {
+                        "full_name": "New Guest",
+                        "age": 31,
+                        "gender": "male",
+                        "id_number": "",
+                        "local": False,
+                    },
+                ]
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.full_name, "Updated Guest")
+        self.assertEqual(self.guest.id_number, "ID-123")
+        self.assertEqual(self.booking.booking_guests.count(), 2)
+        self.assertTrue(
+            self.booking.booking_guests.filter(guest__full_name="New Guest").exists()
+        )
+
+    def test_guest_payload_is_required_before_booking_links_are_changed(self):
+        response = self.client.patch(
+            reverse("admin-booking-guests", kwargs={"pk": self.booking.id}),
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.booking.booking_guests.count(), 1)
 
 
 class BookingAuditTests(TestCase):

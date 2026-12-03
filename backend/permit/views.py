@@ -4,10 +4,16 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.parsers import FormParser, MultiPartParser
 from api.models import Guest
 from api.audit import record_audit
 from .models import Permit, PermitTemplate
-from .serializers import PermitSerializer, CreatePermitSerializer
+from .serializers import (
+    CreatePermitSerializer,
+    PermitSerializer,
+    PermitTemplateSerializer,
+    UploadSignedPermitSerializer,
+)
 from .tasks import generate_permit_pdf_task
 from rest_framework.pagination import PageNumberPagination
 
@@ -111,6 +117,30 @@ class MarkPermitSignedView(APIView):
 
         return Response(PermitSerializer(permit).data)
 
+
+class UploadSignedPermitView(APIView):
+    permission_classes = [IsAdminUser]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, pk):
+        permit = Permit.objects.filter(pk=pk).first()
+        if not permit:
+            return Response({"error": "not found"}, status=404)
+        if permit.status != "generated":
+            return Response({"error": "permit is not ready to be signed"}, status=400)
+
+        serializer = UploadSignedPermitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        permit.signed_pdf = serializer.validated_data["signed_pdf"]
+        permit.signed_by = serializer.validated_data["signed_by"]
+        permit.signed_at = timezone.now()
+        permit.status = "signed"
+        permit.save()
+
+        return Response(PermitSerializer(permit).data)
+
+
 class AdminPermitListView(APIView):
     """Admin dashboard feed — permits waiting on staff action."""
     permission_classes = [IsAdminUser]
@@ -132,10 +162,6 @@ class MyPermitsView(APIView):
     def get(self, request):
         permits = Permit.objects.filter(created_by=request.user).order_by("-created_at")
         return Response(PermitSerializer(permits, many=True).data)
-
-from .models import PermitTemplate
-from .serializers import PermitTemplateSerializer
-from rest_framework.parsers import MultiPartParser
 
 class PermitTemplateListCreateView(APIView):
     permission_classes = [IsAdminUser]

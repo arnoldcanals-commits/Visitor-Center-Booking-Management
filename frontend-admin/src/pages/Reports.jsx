@@ -7,6 +7,7 @@ import {
 import "../Styles/Reports.css";
 import AccentBadge from '../components/AccentBadge';
 import { showGlobalMessage } from '../utils/globalMessages';
+import { csvEscape } from '../utils/csv';
 import TravelReports from './Travelreports';
 
 // Set this to your organization's display name — it appears on the printed
@@ -18,16 +19,6 @@ const ORG_NAME = 'Tourism Management Office';
 const safeDatePart = (isoString) => {
   if (!isoString || typeof isoString !== 'string') return '';
   return isoString.split('T')[0];
-};
-
-// Escapes a single CSV field: wraps in quotes and doubles any internal quotes
-// whenever the value contains a comma, quote, or newline.
-const csvEscape = (value) => {
-  const str = value === null || value === undefined ? '' : String(value);
-  if (/[",\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
 };
 
 const money = (n) => (n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -58,6 +49,7 @@ const Reports = () => {
   const [filterLevel, setFilterLevel] = useState('day');
   const [dateFilter, setDateFilter] = useState('');
   const [isExporting, setIsExporting] = useState(false);
+  const [isSavingReport, setIsSavingReport] = useState(false);
 
   const validBills = useMemo(() =>
     bills.filter(b => ['issued', 'paid', 'verified'].includes(b.status)), [bills]);
@@ -79,6 +71,61 @@ const Reports = () => {
       })
       .filter(b => b && (!dateFilter || (b.billDate && b.billDate.startsWith(dateFilter))));
   }, [filteredData.bookings, validBills, dateFilter]);
+
+  const affiliatePayoutRows = useMemo(() => {
+    const paidBills = new Map(
+      bills
+        .filter(bill => ['paid', 'verified'].includes(bill.status?.toLowerCase()))
+        .map(bill => [String(bill.id), bill])
+    );
+
+    return (filteredData.bill_items || [])
+      .filter(item => item.affiliate)
+      .map(item => {
+        const bill = paidBills.get(String(item.bill));
+        if (!bill) return null;
+        const paidDate = safeDatePart(bill.paid_at);
+        if (!paidDate || (dateFilter && !paidDate.startsWith(dateFilter))) return null;
+
+        return {
+          billItemId: item.id,
+          billReference: bill.reference_no,
+          paidDate,
+          affiliateId: item.affiliate,
+          affiliateName: item.affiliate_name || 'Affiliate',
+          description: item.description || 'Bill item',
+          finalAmount: Number(item.final_amount) || 0,
+          commissionType: item.affiliate_commission_type,
+          commissionRate: item.affiliate_commission_rate == null
+            ? null
+            : Number(item.affiliate_commission_rate),
+          commissionAmount: Number(item.affiliate_commission_amount) || 0,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.paidDate.localeCompare(b.paidDate) ||
+        a.affiliateName.localeCompare(b.affiliateName));
+  }, [bills, filteredData.bill_items, dateFilter]);
+
+  const affiliatePayoutTotals = useMemo(() => {
+    const totals = new Map();
+    affiliatePayoutRows.forEach(row => {
+      const current = totals.get(row.affiliateId) || {
+        affiliateId: row.affiliateId,
+        affiliateName: row.affiliateName,
+        total: 0,
+      };
+      current.total += row.commissionAmount;
+      totals.set(row.affiliateId, current);
+    });
+    const affiliates = [...totals.values()].sort((a, b) =>
+      a.affiliateName.localeCompare(b.affiliateName)
+    );
+    return {
+      affiliates,
+      total: affiliates.reduce((sum, affiliate) => sum + affiliate.total, 0),
+    };
+  }, [affiliatePayoutRows]);
 
   // Additionally filtered by the active status tab. Used for the table rows
   // and the subtotal row underneath them, NOT for the summary totals above.
@@ -129,26 +176,73 @@ const Reports = () => {
 
   const savedReports = useMemo(() => {
     return (filteredData.reports || [])
+      .filter(r => r.data_snapshot)
       .filter(r => showArchived ? r.is_archived : !r.is_archived)
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }, [filteredData.reports, showArchived]);
 
-  const handleSaveReport = async () => {
-    const dataToSave = reportType === 'booking' ? bookingReport : stationReport;
-    const reportName = `${reportType.toUpperCase()} (${dateFilter || 'All Time'})`;
+  const handleSaveReport = async (travelReport = null) => {
+    if (isSavingReport) return;
+    setIsSavingReport(true);
     try {
-      const success = await createItem('reports', {
-        title: reportName,
-        data_snapshot: dataToSave,
-        is_archived: false,
-        created_at: new Date().toISOString()
-      });
-      if (success) {
-        showGlobalMessage("Audit saved to history.", "success");
+      let payload;
+      if (travelReport) {
+        payload = {
+          title: travelReport.title,
+          report_type: 'travel',
+          data_snapshot: travelReport.dataSnapshot,
+        };
+      } else {
+        const isFinancial = reportType === 'booking';
+        const isAffiliate = reportType === 'affiliate';
+        const data = isFinancial
+          ? bookingReport
+          : isAffiliate
+            ? affiliatePayoutRows
+            : stationReport;
+        const title = isFinancial
+          ? 'Financial'
+          : isAffiliate
+            ? 'Affiliate commissions'
+            : 'Station';
+        payload = {
+          title: `${title} (${describePeriod(filterLevel, dateFilter)})`,
+          report_type: isFinancial ? 'financial' : isAffiliate ? 'affiliate' : 'station',
+          data_snapshot: {
+            organization: ORG_NAME,
+            generated_at: new Date().toISOString(),
+            prepared_by: preparedBy.trim(),
+            filters: {
+              level: filterLevel,
+              date: dateFilter,
+              status: isFinancial ? statusTab : null,
+              date_basis: isAffiliate ? 'paid_at' : null,
+            },
+            summary: isFinancial
+              ? {
+                  subtotal: data.reduce((sum, row) => sum + row.total, 0),
+                  realized: realizedTotal,
+                  receivable: receivableTotal,
+                }
+              : isAffiliate
+                ? {
+                    total_commission_due: affiliatePayoutTotals.total,
+                    affiliate_count: affiliatePayoutTotals.affiliates.length,
+                    affiliates: affiliatePayoutTotals.affiliates,
+                  }
+                : stationTotals,
+            rows: data,
+          },
+        };
       }
-    } catch (err) {
-      console.error('Failed to save report:', err);
-      showGlobalMessage("Could not save the report. Please try again.", "error", err);
+
+      const success = await createItem('reports', {
+        ...payload,
+        is_archived: false,
+      });
+      if (success) showGlobalMessage("Report saved to history.", "success");
+    } finally {
+      setIsSavingReport(false);
     }
   };
 
@@ -156,26 +250,48 @@ const Reports = () => {
   // report, the data table, and (for bookings) the same summary totals shown
   // in the UI — so the file is a complete, standalone record, not just rows.
   const downloadSpreadsheet = () => {
-    const data = reportType === 'booking' ? bookingReport : stationReport;
+    const data = reportType === 'booking'
+      ? bookingReport
+      : reportType === 'affiliate'
+        ? affiliatePayoutRows
+        : stationReport;
     if (!data.length) return showGlobalMessage("No data to export", "warning");
     setIsExporting(true);
     try {
       const period = describePeriod(filterLevel, dateFilter);
       const generatedAt = new Date().toLocaleString();
+      const reportLabel = reportType === 'booking'
+        ? 'Financial'
+        : reportType === 'affiliate'
+          ? 'Affiliate commissions'
+          : 'Station';
       const metaRows = [
         [ORG_NAME],
-        [`${reportType === 'booking' ? 'Financial' : 'Station'} Report — ${period}`],
+        [`${reportLabel} Report — ${period}`],
         [`Generated: ${generatedAt}`],
         [],
       ];
 
       const headers = reportType === 'booking'
         ? ["Date", "Ref #", "Tourist", "Status", "Revenue"]
-        : ["Station", "Total Hits", "Male", "Female", "Unspecified Gender", "Local", "International", "Unspecified Origin", "Avg Age"];
+        : reportType === 'affiliate'
+          ? ["Paid Date", "Bill Ref", "Affiliate", "Bill Item", "Item Total", "Commission Type", "Rate", "Amount Due"]
+          : ["Station", "Total Hits", "Male", "Female", "Unspecified Gender", "Local", "International", "Unspecified Origin", "Avg Age"];
 
       const rows = data.map(item => reportType === 'booking'
         ? [item.billDate, item.billRef, item.tourist_name, item.billStatus, item.total.toFixed(2)]
-        : [item.name, item.count, item.male, item.female, item.genderUnspecified, item.local, item.intl, item.originUnspecified, item.count ? Math.round(item.ageSum / item.count) : 0]);
+        : reportType === 'affiliate'
+          ? [
+              item.paidDate,
+              item.billReference,
+              item.affiliateName,
+              item.description,
+              item.finalAmount.toFixed(2),
+              item.commissionType === 'percentage' ? 'Percentage' : 'Full item amount',
+              item.commissionRate == null ? '' : `${item.commissionRate}%`,
+              item.commissionAmount.toFixed(2),
+            ]
+          : [item.name, item.count, item.male, item.female, item.genderUnspecified, item.local, item.intl, item.originUnspecified, item.count ? Math.round(item.ageSum / item.count) : 0]);
 
       const summaryRows = [];
       if (reportType === 'booking') {
@@ -185,6 +301,16 @@ const Reports = () => {
           ['Subtotal (current view)', subtotal.toFixed(2)],
           ['Realized (paid, all statuses)', realizedTotal.toFixed(2)],
           ['Receivable (issued, all statuses)', receivableTotal.toFixed(2)],
+        );
+      } else if (reportType === 'affiliate') {
+        summaryRows.push(
+          [],
+          ['Total affiliate commissions due', affiliatePayoutTotals.total.toFixed(2)],
+          ['Affiliate', 'Amount due'],
+          ...affiliatePayoutTotals.affiliates.map(affiliate => [
+            affiliate.affiliateName,
+            affiliate.total.toFixed(2),
+          ]),
         );
       } else {
         summaryRows.push(
@@ -227,6 +353,14 @@ const Reports = () => {
 
   const period = describePeriod(filterLevel, dateFilter);
   const isTravel = reportType === 'travel';
+  const isAffiliate = reportType === 'affiliate';
+  const reportLabel = reportType === 'booking'
+    ? 'Financial'
+    : isAffiliate
+      ? 'Affiliate commissions'
+      : reportType === 'station'
+        ? 'Station'
+        : 'Travel';
 
   return (
     <div className="reports-page-wrapper dark:bg-gray-900 print:!bg-white " >
@@ -251,7 +385,7 @@ const Reports = () => {
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[999] flex items-center justify-center p-4 no-print">
           <div className="bg-white dark:bg-gray-900 rounded-3xl p-8 max-w-md w-full shadow-2xl">
             <h2 className="text-xl font-black mb-1 text-gray-900 dark:text-gray-50">Prepare Document</h2>
-            <p className="text-xs font-bold text-gray-400 dark:text-gray-500 mb-6">{reportType === 'booking' ? 'Financial' : 'Station'} Report · {period}</p>
+            <p className="text-xs font-bold text-gray-400 dark:text-gray-500 mb-6">{reportLabel} Report · {period}</p>
 
             <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-2">Prepared by</label>
             <input
@@ -272,7 +406,7 @@ const Reports = () => {
 
             <label className="flex items-center gap-2 mb-6 text-xs font-bold text-gray-600 dark:text-gray-300">
               <input type="checkbox" checked={includeSummaryOnPrint} onChange={(e) => setIncludeSummaryOnPrint(e.target.checked)} className="accent-[var(--accent)]" />
-              Include revenue summary on printout
+              {isAffiliate ? "Include commission summary on printout" : "Include revenue summary on printout"}
             </label>
 
             <div className="flex gap-3">
@@ -291,7 +425,7 @@ const Reports = () => {
           <div className="flex justify-between items-start">
             <div>
               <h1 className="text-2xl font-black uppercase tracking-tight">{ORG_NAME}</h1>
-              <p className="text-sm font-bold text-gray-600 mt-0.5">{reportType === 'booking' ? 'Financial Audit Report' : 'Station Activity Report'}</p>
+              <p className="text-sm font-bold text-gray-600 mt-0.5">{reportLabel} Report</p>
             </div>
             <div className="text-right text-xs font-bold text-gray-500 leading-relaxed">
               <p>Period: {period}</p>
@@ -312,12 +446,21 @@ const Reports = () => {
             <div className="text-right"><span className="block text-[9px] font-black text-gray-500 uppercase">Receivable</span><span className="text-base font-black tabular-nums">${money(receivableTotal)}</span></div>
           </div>
         )}
+        {isAffiliate && includeSummaryOnPrint && (
+          <div className="hidden print:flex justify-end gap-10 mb-6 dark:bg-gray-900">
+            <div className="text-right">
+              <span className="block text-[9px] font-black uppercase text-gray-500">Affiliate commissions due</span>
+              <span className="text-base font-black tabular-nums">₱{money(affiliatePayoutTotals.total)}</span>
+            </div>
+          </div>
+        )}
 
         <header className="dark:bg-gray-900 flex justify-between items-end mb-8 no-print border-b border-gray-100 dark:border-gray-800 pb-6">
           <div className="flex flex-col gap-4 dark:bg-gray-900">
             <AccentBadge icon={Settings2}>Reports </AccentBadge>
             <div className="flex bg-gray-100 dark:bg-gray-800 p-1 rounded-xl w-fit">
               <button onClick={() => setReportType('booking')} className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${reportType === 'booking' ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50 shadow-sm' : 'text-gray-400 dark:text-gray-500'}`}>Financial</button>
+              <button onClick={() => setReportType('affiliate')} className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${isAffiliate ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50 shadow-sm' : 'text-gray-400 dark:text-gray-500'}`}>Affiliates</button>
               <button onClick={() => setReportType('station')} className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${reportType === 'station' ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50 shadow-sm' : 'text-gray-400 dark:text-gray-500'}`}>Stations</button>
               <button onClick={() => setReportType('travel')} className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${reportType === 'travel' ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50 shadow-sm' : 'text-gray-400 dark:text-gray-500'}`}>Travel</button>
             </div>
@@ -339,6 +482,9 @@ const Reports = () => {
             </div>
           </div>
           )}
+          {isTravel && (
+            <button onClick={() => setShowHistory(!showHistory)} className={`p-2.5 rounded-xl border transition-all ${showHistory ? 'bg-[var(--accent)]/10 border-[var(--accent)]/30 text-[var(--accent)]' : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800 text-gray-400 dark:text-gray-500'}`} title="Saved reports"><History size={20} /></button>
+          )}
         </header>
 
         {reportType === 'booking' && (
@@ -354,15 +500,74 @@ const Reports = () => {
             </div>
           </div>
         )}
+        {isAffiliate && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--accent)]/20 bg-[var(--accent)]/5 p-4 no-print dark:bg-[var(--accent)]/10">
+            <div>
+              <p className="text-[9px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400">
+                Commissions due · paid bills · {period}
+              </p>
+              <p className="mt-1 text-2xl font-black tabular-nums text-[var(--accent)]">
+                ₱{money(affiliatePayoutTotals.total)}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[9px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400">
+                Affiliates with earnings
+              </p>
+              <p className="mt-1 text-lg font-black text-gray-900 dark:text-gray-50">
+                {affiliatePayoutTotals.affiliates.length}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {isAffiliate && (
+          <section className="mb-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
+            <h2 className="border-b border-gray-100 px-5 py-4 text-xs font-black uppercase tracking-widest text-gray-600 dark:border-gray-800 dark:text-gray-300">
+              Commission totals by affiliate
+            </h2>
+            {affiliatePayoutTotals.affiliates.length === 0 ? (
+              <p className="p-5 text-sm text-gray-500 dark:text-gray-400">
+                No affiliate commissions are due for paid bills in this period.
+              </p>
+            ) : (
+              <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                {affiliatePayoutTotals.affiliates.map((affiliate) => (
+                  <div
+                    key={affiliate.affiliateId}
+                    className="flex items-center justify-between gap-3 rounded-xl bg-[var(--accent)]/5 p-4 dark:bg-[var(--accent)]/10"
+                  >
+                    <span className="truncate text-sm font-bold text-gray-800 dark:text-gray-100">
+                      {affiliate.affiliateName}
+                    </span>
+                    <span className="shrink-0 text-sm font-black tabular-nums text-[var(--accent)]">
+                      ₱{money(affiliate.total)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {isTravel ? (
-          <TravelReports />
+          <TravelReports onSaveReport={handleSaveReport} isSavingReport={isSavingReport} />
         ) : (
         <div className="border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden shadow-sm bg-white dark:bg-gray-900 print:border-none print:shadow-none print:rounded-none">
           <table className="w-full text-left text-sm border-collapse">
             <thead className="bg-gray-50 dark:bg-gray-800/60 text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase border-b border-gray-200 dark:border-gray-800">
               {reportType === 'booking' ? (
                 <tr><th className="p-4">Date</th><th className="p-4">Ref #</th><th className="p-4">Tourist</th><th className="p-4">Status</th><th className="p-4 text-right">Revenue</th></tr>
+              ) : isAffiliate ? (
+                <tr>
+                  <th className="p-4">Paid Date</th>
+                  <th className="p-4">Bill Ref</th>
+                  <th className="p-4">Affiliate</th>
+                  <th className="p-4">Bill Item</th>
+                  <th className="p-4 text-right">Item Total</th>
+                  <th className="p-4 text-right">Commission</th>
+                  <th className="p-4 text-right">Amount Due</th>
+                </tr>
               ) : (
                 <tr><th className="p-4">Station Name</th><th className="p-4">Total Hits</th><th className="p-4">Gender</th><th className="p-4">Origin</th><th className="p-4 text-right">Avg Age</th></tr>
               )}
@@ -382,6 +587,31 @@ const Reports = () => {
                         <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${row.billStatus === 'paid' ? 'status-badge-paid bg-green-50 text-green-600 dark:bg-green-500/10 dark:text-green-400' : 'status-badge-issued bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400'}`}>{row.billStatus}</span>
                       </td>
                       <td className="p-4 text-right font-black text-gray-900 dark:text-gray-100 tabular-nums">${row.total.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </>
+              ) : isAffiliate ? (
+                <>
+                  {affiliatePayoutRows.length === 0 && (
+                    <tr>
+                      <td colSpan="7" className="p-8 text-center text-xs font-bold text-gray-400 dark:text-gray-600">
+                        No affiliate commissions for paid bills in this period.
+                      </td>
+                    </tr>
+                  )}
+                  {affiliatePayoutRows.map((row) => (
+                    <tr key={row.billItemId} className="hover:bg-[var(--accent)]/5">
+                      <td className="p-4 font-bold tabular-nums text-gray-500 dark:text-gray-400">{row.paidDate}</td>
+                      <td className="p-4 font-mono text-xs font-bold text-[var(--accent)]">#{row.billReference}</td>
+                      <td className="p-4 font-bold text-gray-800 dark:text-gray-200">{row.affiliateName}</td>
+                      <td className="p-4 text-gray-700 dark:text-gray-300">{row.description}</td>
+                      <td className="p-4 text-right tabular-nums text-gray-700 dark:text-gray-300">₱{money(row.finalAmount)}</td>
+                      <td className="p-4 text-right text-xs text-gray-500 dark:text-gray-400">
+                        {row.commissionType === 'percentage'
+                          ? `${row.commissionRate}%`
+                          : 'Full item'}
+                      </td>
+                      <td className="p-4 text-right font-black tabular-nums text-[var(--accent)]">₱{money(row.commissionAmount)}</td>
                     </tr>
                   ))}
                 </>
@@ -416,6 +646,18 @@ const Reports = () => {
                 </tr>
               </tfoot>
             )}
+            {isAffiliate && affiliatePayoutRows.length > 0 && (
+              <tfoot>
+                <tr className="border-t-2 border-gray-900 bg-gray-50 font-black dark:border-gray-700 dark:bg-gray-800/60">
+                  <td colSpan="6" className="p-4 text-right text-[10px] uppercase text-gray-500 dark:text-gray-400">
+                    Total commissions due:
+                  </td>
+                  <td className="p-4 text-right text-lg tabular-nums text-[var(--accent)]">
+                    ₱{money(affiliatePayoutTotals.total)}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
             {reportType === 'station' && stationReport.length > 0 && (
               <tfoot>
                 <tr className="bg-gray-50 dark:bg-gray-800/60 font-black border-t-2 border-gray-900 dark:border-gray-700">
@@ -442,7 +684,7 @@ const Reports = () => {
         </div>
       </div>
 
-      {showHistory && !isTravel && (
+      {showHistory && (
         <aside className="reports-history-sidebar no-print dark:bg-gray-900 dark:border-gray-800">
           <div className="flex justify-between items-center mb-6">
             <h2 className="font-black text-[10px] uppercase text-gray-400 dark:text-gray-500 tracking-widest">Saved Records</h2>
@@ -455,6 +697,7 @@ const Reports = () => {
             {savedReports.map(report => (
               <div key={report.id} className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 group">
                 <p className="text-xs font-bold text-gray-800 dark:text-gray-200 mb-2 leading-snug">{report.title}</p>
+                <p className="text-[9px] font-black uppercase tracking-widest text-[var(--accent)] mb-2">{report.report_type} report</p>
                 <div className="flex justify-between items-center">
                   <span className="text-[10px] text-gray-400 dark:text-gray-500 font-mono">{new Date(report.created_at).toLocaleDateString()}</span>
                   <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-all">
@@ -496,7 +739,8 @@ const Reports = () => {
 
         <button
           onClick={handleSaveReport}
-          className="bg-[var(--accent)] text-white p-5 rounded-full shadow-2xl hover:scale-110 active:scale-95 transition-all"
+          disabled={isSavingReport}
+          className="bg-[var(--accent)] text-white p-5 rounded-full shadow-2xl hover:scale-110 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-wait"
           title="Save Audit"
         >
           <Save size={24} />

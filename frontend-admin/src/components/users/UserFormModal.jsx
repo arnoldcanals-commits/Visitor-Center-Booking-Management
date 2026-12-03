@@ -90,7 +90,7 @@ export default function UserFormModal({
 
     const fields = {
       username: form.username.trim(),
-      email: form.email.trim(),
+      email: form.email.trim().toLowerCase(),
       first_name: form.first_name,
       last_name: form.last_name,
       phone_number: form.phone_number || null,
@@ -177,7 +177,7 @@ export default function UserFormModal({
 
         <label className="block mb-2">
           <span className={labelText}>Email</span>
-          <input type="email" className={inputClass} value={form.email} onChange={set("email")} required />
+          <input type="email" autoCapitalize="none" spellCheck={false} className={inputClass} value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value.toLowerCase() }))} required />
         </label>
 
         <label className="flex items-center gap-2 mb-3 mt-1">

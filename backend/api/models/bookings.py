@@ -26,6 +26,7 @@ class Booking(BaseModel):
     check_in = models.DateTimeField(default=timezone.now) 
     check_out = models.DateTimeField(null=True, blank=True) 
     booking_date = models.DateTimeField(auto_now_add=True) 
+    payment_method = models.CharField(max_length=100, blank=True)
     status = models.CharField( max_length=20, choices=STATUS_CHOICES, default="pending" ) 
     assigned_guide = models.ForeignKey( settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="assigned_bookings", limit_choices_to={"role": "tour_guide"}, editable=False) 
     requested_cancellation=models.BooleanField(default=False)
@@ -197,7 +198,11 @@ class BookingGuest(BaseModel):
         related_name="booking_instances"
     )
 
-   
+    activities = models.ManyToManyField(
+        Activity,
+        blank=True,
+        related_name="booking_guests",
+    )
 
     def clean(self):
         if not self.booking_id or not self.guest_id:

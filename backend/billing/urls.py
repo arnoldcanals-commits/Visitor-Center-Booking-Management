@@ -10,6 +10,7 @@ from billing.views.admin_actions import (
 )
 from rest_framework.routers import DefaultRouter
 from .views import FeeTypeViewSet, BillItemViewSet
+from .views.fees import PaymentMethodListView
 
 router = DefaultRouter()
 
@@ -30,6 +31,27 @@ urlpatterns = [
     # -------------------
     path("site_admin/fee-types/", AdminFeeTypeListCreateView.as_view()),
     path("site_admin/fee-types/<int:pk>/", AdminFeeTypeDetailView.as_view()),
+
+    # -------------------
+    # PAYMENT METHODS
+    # -------------------
+    path("payment-methods/", PaymentMethodListView.as_view(), name="payment-method-list"),
+    path("site_admin/payment-methods/", AdminPaymentMethodListCreateView.as_view()),
+    path("site_admin/payment-methods/<int:pk>/", AdminPaymentMethodDetailView.as_view()),
+
+    # -------------------
+    # AFFILIATES
+    # -------------------
+    path(
+        "site_admin/affiliates/",
+        AdminAffiliateListCreateView.as_view(),
+        name="admin-affiliate-list",
+    ),
+    path(
+        "site_admin/affiliates/<int:pk>/",
+        AdminAffiliateDetailView.as_view(),
+        name="admin-affiliate-detail",
+    ),
 
     # -------------------
     # BILLS

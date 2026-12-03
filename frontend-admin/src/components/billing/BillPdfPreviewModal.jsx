@@ -3,18 +3,18 @@ export default function BillPdfPreviewModal({ pdfUrl, onClose }) {
   if (!pdfUrl) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60">
-      <div className="bg-white rounded-xl shadow-xl w-[90%] max-w-4xl h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/70 p-3 backdrop-blur-sm sm:p-6">
+      <div className="flex h-[90vh] w-[90%] max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white text-gray-800 shadow-2xl dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b">
-          <h3 className="text-sm font-semibold">Bill PDF Preview</h3>
+        <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-gray-700 dark:bg-gray-800">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-50">Bill PDF Preview</h3>
           <button
             onClick={onClose}
-            className="text-gray-500 hover:text-gray-700 text-xl font-bold"
+            className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-200 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
             aria-label="Close"
           >
-            ×
+            <span aria-hidden="true">×</span>
           </button>
         </div>
 
@@ -28,18 +28,18 @@ export default function BillPdfPreviewModal({ pdfUrl, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-2 border-t flex justify-end gap-3">
+        <div className="flex justify-end gap-3 border-t border-gray-200 bg-gray-50 px-4 py-2 dark:border-gray-700 dark:bg-gray-800">
           <a
             href={pdfUrl}
             target="_blank"
             rel="noreferrer"
-            className="text-sm text-blue-600 underline"
+            className="text-sm font-semibold text-[var(--accent)] underline"
           >
             Open in New Tab
           </a>
           <button
             onClick={onClose}
-            className="text-sm px-3 py-1 rounded bg-gray-200 hover:bg-gray-300"
+            className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-semibold text-white transition hover:opacity-90"
           >
             Close
           </button>

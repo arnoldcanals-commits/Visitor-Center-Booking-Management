@@ -69,7 +69,7 @@ export default function Users() {
 
     const payload = {
       username: editData.username,
-      email: editData.email,
+      email: String(editData.email || "").trim().toLowerCase(),
       phone_number: editData.phone_number,
       role: editData.role,
       status: editData.status,
@@ -255,9 +255,11 @@ export default function Users() {
               <span className="text-gray-600">Email</span>
               <input
                 type="email"
+                autoCapitalize="none"
+                spellCheck={false}
                 className="w-full mt-1 p-2 border rounded"
                 value={editData.email}
-                onChange={(e) => setEditData({ ...editData, email: e.target.value })}
+                onChange={(e) => setEditData({ ...editData, email: e.target.value.toLowerCase() })}
               />
             </label>
 

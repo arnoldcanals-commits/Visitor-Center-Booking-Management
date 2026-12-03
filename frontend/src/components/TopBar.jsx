@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 
-import { Sun, Moon, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Sun, Moon, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import AuthPanel from "./AuthPanel";
 import SearchBar from "./SearchBar";
 import api from "../api";
@@ -24,7 +24,12 @@ export default function TopBar({ search: propSearch, setSearch: propSetSearch })
 
   // --- Auth + theme come from context ---
   const { user, isAuthenticated, theme, updateTheme, logout, onLoginSuccess } = useContext(AuthContext);
-  const { sidebarCollapsed, setSidebarCollapsed } = useContext(SidebarContext);
+  const {
+    sidebarCollapsed,
+    setSidebarCollapsed,
+    mobileSidebarOpen,
+    setMobileSidebarOpen,
+  } = useContext(SidebarContext);
 
   const [authPanelOpen, setAuthPanelOpen] = useState(false);
   const [authMode, setAuthMode] = useState("login");
@@ -95,13 +100,23 @@ export default function TopBar({ search: propSearch, setSearch: propSetSearch })
             onClick={() => setSidebarCollapsed((current) => !current)}
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="mr-3 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+            className="mr-3 hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 md:inline-flex"
           >
             {sidebarCollapsed ? (
               <PanelLeftOpen size={19} />
             ) : (
               <PanelLeftClose size={19} />
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen((open) => !open)}
+            aria-label={mobileSidebarOpen ? "Close sidebar" : "Open sidebar"}
+            aria-controls="mobile-sidebar"
+            aria-expanded={mobileSidebarOpen}
+            className="mr-3 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 md:hidden"
+          >
+            <Menu size={19} />
           </button>
 
           {/* Desktop Search */}

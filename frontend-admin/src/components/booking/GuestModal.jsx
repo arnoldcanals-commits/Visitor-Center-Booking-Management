@@ -1,220 +1,385 @@
-import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { 
-  UserPlus, Trash2, User, IdCard, 
-  Calendar, X, Check, Upload, ChevronDown 
+import React, { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion as Motion } from "framer-motion";
+import {
+  ChevronDown,
+  FileText,
+  MapPin,
+  Trash2,
+  Upload,
+  UserPlus,
+  Users,
+  X,
 } from "lucide-react";
 
-// --- Sub-module for individual Guest Cards ---
-const GuestCard = ({ guest, index, onUpdate, onRemove }) => {
-  const [isOpen, setIsOpen] = useState(false);
+const fieldClass =
+  "mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
+const labelClass =
+  "block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400";
+const GENDER_OPTIONS = [
+  { value: "female", label: "Female" },
+  { value: "male", label: "Male" },
+  { value: "other", label: "Other" },
+];
 
-  const handleChange = (field, value) => {
-    onUpdate(index, { ...guest, [field]: value });
-  };
+const GuestCard = ({ guest, index, onChange, onRemove, disabled }) => {
+  const [expanded, setExpanded] = useState(!guest.id);
+  const previewUrl = useMemo(
+    () => guest.uploaded_image ? URL.createObjectURL(guest.uploaded_image) : null,
+    [guest.uploaded_image]
+  );
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
-  const imageSrc = guest.uploaded_image 
-    ? URL.createObjectURL(guest.uploaded_image) 
-    : (guest.id_document_url || guest.id_document);
+  const documentUrl = previewUrl || (!guest.remove_document && guest.id_document_url);
+  const isImage = guest.uploaded_image
+    ? guest.uploaded_image.type.startsWith("image/")
+    : /\.(png|jpe?g|gif|webp|bmp)(\?.*)?$/i.test(guest.id_document_url || "");
 
   return (
-    <div className="bg-gray-50 border border-gray-200 rounded-xl overflow-hidden mb-3 shadow-sm">
-      <button 
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-4 bg-white"
+    <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+      <button
+        type="button"
+        onClick={() => setExpanded((value) => !value)}
+        aria-expanded={expanded}
+        className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition hover:bg-gray-50 dark:hover:bg-gray-700/60"
       >
-        <div className="flex items-center gap-3">
-          <div className="bg-blue-100 p-2 rounded-full text-blue-600">
-            <User size={18} />
-          </div>
-          <div className="text-left">
-            <span className="font-medium text-gray-700 block">
-              {guest.full_name || `New Guest ${index + 1}`}
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/10 text-[var(--accent)]">
+            <Users size={17} />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-bold text-gray-900 dark:text-gray-100">
+              {guest.full_name?.trim() || `New guest ${index + 1}`}
             </span>
-            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-               {guest.local ? "Local Resident" : "Foreigner"}
+            <span className="mt-0.5 block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+              {guest.local ? "Local resident" : "International visitor"}
+              {guest.gender ? ` · ${guest.gender}` : ""}
             </span>
-          </div>
-        </div>
-        <motion.div animate={{ rotate: isOpen ? 180 : 0 }}>
-          <ChevronDown size={20} className="text-gray-400" />
-        </motion.div>
+          </span>
+        </span>
+        <ChevronDown className={`shrink-0 text-gray-400 transition-transform ${expanded ? "rotate-180" : ""}`} size={18} />
       </button>
 
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div 
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <Motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden border-t border-gray-100 bg-white"
+            className="overflow-hidden"
           >
-            <div className="p-4 space-y-4">
-              
-              {/* Is Local Checkbox */}
-              <label className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-200 cursor-pointer active:bg-gray-100 transition">
-                <input 
-                  type="checkbox" 
-                  className="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  checked={guest.local || false}
-                  onChange={(e) => handleChange("local", e.target.checked)}
-                />
-                <span className="text-sm font-semibold text-gray-700">Local Resident / Citizen</span>
-              </label>
-
-              {/* Name Field */}
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-gray-500 uppercase">Full Name</label>
-                <div className="relative">
-                  <User className="absolute left-3 top-2.5 text-gray-400" size={16} />
-                  <input 
-                    type="text" 
-                    placeholder="John Doe" 
-                    className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                    value={guest.full_name || ""} 
-                    onChange={(e) => handleChange("full_name", e.target.value)} 
+            <div className="space-y-4 border-t border-gray-100 p-4 dark:border-gray-700">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className={`${labelClass} sm:col-span-2`}>
+                  Full name
+                  <input
+                    className={fieldClass}
+                    autoComplete="name"
+                    maxLength={100}
+                    value={guest.full_name || ""}
+                    onChange={(event) => onChange(index, { full_name: event.target.value })}
+                    aria-required="true"
+                    disabled={disabled}
                   />
-                </div>
-              </div>
+                </label>
 
-              {/* Age & ID Row */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-gray-500 uppercase">Age</label>
-                  <input 
-                    type="number" 
-                    placeholder="25" 
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none"
-                    value={guest.age || ""} 
-                    onChange={(e) => handleChange("age", e.target.value)} 
+                <label className={labelClass}>
+                  Age
+                  <input
+                    type="number"
+                    min="0"
+                    max="130"
+                    step="1"
+                    className={fieldClass}
+                    value={guest.age ?? ""}
+                    onChange={(event) => onChange(index, { age: event.target.value })}
+                    aria-required="true"
+                    disabled={disabled}
                   />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-gray-500 uppercase">ID / Passport No.</label>
-                  <input 
-                    type="text" 
-                    placeholder="ID Number" 
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none"
-                    value={guest.id_number || ""} 
-                    onChange={(e) => handleChange("id_number", e.target.value)} 
-                  />
-                </div>
-              </div>
+                </label>
 
-              {/* Document Upload */}
-              <div className="space-y-2">
-                <label className="text-xs font-semibold text-gray-500 uppercase">ID Document</label>
-                {imageSrc && (
-                  <img src={imageSrc} alt="ID Preview" className="w-full h-40 object-cover rounded-lg border border-gray-200" />
-                )}
-                <label className="flex items-center justify-center gap-2 w-full p-3 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">
-                  <Upload size={18} className="text-gray-400" />
-                  <span className="text-sm text-gray-600 font-medium">Upload ID Photo</span>
-                  <input 
-                    type="file" 
-                    className="hidden" 
-                    onChange={(e) => {
-                      const file = e.target.files[0];
-                      if (file) handleChange("uploaded_image", file);
-                    }} 
+                <label className={labelClass}>
+                  Gender
+                  <select
+                    className={fieldClass}
+                    value={guest.gender || ""}
+                    onChange={(event) => onChange(index, { gender: event.target.value })}
+                    aria-required="true"
+                    disabled={disabled}
+                  >
+                    <option value="">Select gender</option>
+                    {guest.gender && !GENDER_OPTIONS.some((option) => option.value === guest.gender) && (
+                      <option value={guest.gender}>{guest.gender}</option>
+                    )}
+                    {GENDER_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className={`${labelClass} sm:col-span-2`}>
+                  ID / passport number
+                  <input
+                    className={fieldClass}
+                    maxLength={50}
+                    value={guest.id_number || ""}
+                    onChange={(event) => onChange(index, { id_number: event.target.value })}
+                    disabled={disabled}
                   />
                 </label>
               </div>
 
-              <button 
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 dark:border-gray-700 dark:bg-gray-900">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                  checked={Boolean(guest.local)}
+                  onChange={(event) => onChange(index, { local: event.target.checked })}
+                  disabled={disabled}
+                />
+                <span>
+                  <span className="flex items-center gap-1.5 text-sm font-bold text-gray-800 dark:text-gray-100">
+                    <MapPin size={14} className="text-[var(--accent)]" /> Local resident
+                  </span>
+                  <span className="mt-0.5 block text-[11px] font-normal text-gray-500 dark:text-gray-400">
+                    Mark this visitor as a local resident.
+                  </span>
+                </span>
+              </label>
+
+              <div className="space-y-2">
+                <span className={labelClass}>ID document</span>
+                {documentUrl && (
+                  isImage ? (
+                    <img
+                      src={documentUrl}
+                      alt={`ID document for ${guest.full_name || "guest"}`}
+                      className="max-h-52 w-full rounded-xl border border-gray-200 object-contain dark:border-gray-700"
+                    />
+                  ) : (
+                    <a
+                      href={documentUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2 rounded-xl border border-gray-200 p-3 text-xs font-bold text-[var(--accent)] dark:border-gray-700"
+                    >
+                      <FileText size={16} /> View current document
+                    </a>
+                  )
+                )}
+                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 px-4 py-3 text-xs font-bold text-gray-600 transition hover:border-[var(--accent)] hover:bg-[var(--accent)]/5 dark:border-gray-600 dark:text-gray-300">
+                  <Upload size={15} className="text-[var(--accent)]" />
+                  {guest.uploaded_image ? guest.uploaded_image.name : "Choose image or PDF"}
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    className="sr-only"
+                    onChange={(event) => onChange(index, {
+                      uploaded_image: event.target.files?.[0] || null,
+                      remove_document: false,
+                    })}
+                    disabled={disabled}
+                  />
+                </label>
+                {documentUrl && (
+                  <button
+                    type="button"
+                    onClick={() => onChange(index, { uploaded_image: null, remove_document: true })}
+                    disabled={disabled}
+                    className="text-xs font-bold text-red-600 hover:text-red-700 disabled:opacity-50 dark:text-red-400"
+                  >
+                    Remove document
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
                 onClick={() => onRemove(index)}
-                className="w-full flex items-center justify-center gap-2 py-2 text-red-600 bg-red-50 rounded-lg"
+                disabled={disabled}
+                className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/40"
               >
-                <Trash2 size={16} />
-                <span className="text-sm font-medium">Remove Guest</span>
+                <Trash2 size={14} /> Remove from this booking
               </button>
             </div>
-          </motion.div>
+          </Motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </section>
   );
 };
 
-export default function GuestModal({ guestModal, setGuestModal, updateItem }) {
-  const [isError, setIsError] = useState(false);
+const blankGuest = () => ({
+  full_name: "",
+  age: "",
+  gender: "",
+  id_number: "",
+  local: false,
+  id_document_url: null,
+  uploaded_image: null,
+  remove_document: false,
+});
+
+export default function GuestModal({ guestModal, setGuestModal, saveGuests }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
   if (!guestModal.open) return null;
 
-  const handleUpdateGuest = (index, updatedGuest) => {
-    const updatedGuests = [...guestModal.guests];
-    updatedGuests[index] = updatedGuest;
-    setGuestModal({ ...guestModal, guests: updatedGuests });
+  const close = () => {
+    if (!saving) {
+      setError("");
+      setGuestModal({ open: false, guests: [], bookingId: null });
+    }
   };
 
-  const handleAddGuest = () => {
-    const newGuest = { 
-      full_name: "", age: "", id_number: "", 
-      id_document_url: null, uploaded_image: null, 
-      local: true // Default to true for ease
-    };
-    setGuestModal({ ...guestModal, guests: [...guestModal.guests, newGuest] });
+  const updateGuest = (index, changes) => {
+    setGuestModal((current) => ({
+      ...current,
+      guests: current.guests.map((guest, guestIndex) =>
+        guestIndex === index ? { ...guest, ...changes } : guest
+      ),
+    }));
   };
 
-  const handleSaveGuests = async () => {
-    // Check if every guest has a name
-    const isValid = guestModal.guests.every(g => g.full_name?.trim().length > 0);
+  const addGuest = () => {
+    setGuestModal((current) => ({
+      ...current,
+      guests: [...current.guests, blankGuest()],
+    }));
+  };
 
-    if (!isValid) {
-      setIsError(true);
-      setTimeout(() => setIsError(false), 500);
+  const handleSave = async (event) => {
+    event.preventDefault();
+    setError("");
+
+    const invalidGuest = guestModal.guests.find((guest) =>
+      !guest.full_name?.trim() ||
+      guest.age === "" ||
+      !Number.isInteger(Number(guest.age)) ||
+      Number(guest.age) < 0 ||
+      !guest.gender
+    );
+    if (invalidGuest) {
+      setError("Each guest needs a name, a valid age, and a gender.");
       return;
     }
 
-    const guestsToSend = guestModal.guests.map((g) => ({
-      id: g.id,
-      full_name: g.full_name,
-      age: g.age,
-      id_number: g.id_number,
-      local: g.local, // Saving the checker status
-      uploaded_image: g.uploaded_image || null,
-      id_document_url: g.id_document_url || null,
-    }));
-    
-    await updateItem("bookings", guestModal.bookingId, { guests: guestsToSend });
-    setGuestModal({ open: false, guests: [], bookingId: null });
+    setSaving(true);
+    try {
+      const saved = await saveGuests(guestModal.bookingId, guestModal.guests);
+      if (saved) {
+        setGuestModal({ open: false, guests: [], bookingId: null });
+      } else {
+        setError("Could not save guest changes. Check the fields and try again.");
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center z-50 p-0 sm:p-4">
-      <motion.div 
-        initial={{ y: "100%" }} animate={{ y: 0 }}
-        className="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[92vh]"
+    <AnimatePresence>
+      <Motion.div
+        className="fixed inset-0 z-[120] flex items-center justify-center bg-gray-950/60 p-3 backdrop-blur-sm sm:p-6"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) close();
+        }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        role="presentation"
       >
-        <div className="p-5 border-b flex items-center justify-between bg-gray-50 rounded-t-2xl">
-          <h2 className="text-xl font-bold text-gray-800">Guest Registration</h2>
-          <button onClick={() => setGuestModal({ open: false, guests: [], bookingId: null })} className="p-2 hover:bg-gray-200 rounded-full">
-            <X size={20} />
-          </button>
-        </div>
+        <Motion.form
+          onSubmit={handleSave}
+          className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900"
+          initial={{ y: 18, opacity: 0, scale: 0.98 }}
+          animate={{ y: 0, opacity: 1, scale: 1 }}
+          exit={{ y: 18, opacity: 0, scale: 0.98 }}
+          transition={{ duration: 0.18 }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="guest-modal-title"
+        >
+          <header className="flex items-start justify-between gap-4 border-b border-gray-100 bg-gray-50/80 px-5 py-5 dark:border-gray-700 dark:bg-gray-800 sm:px-7">
+            <div>
+              <p className="mb-1 text-[10px] font-black uppercase tracking-[0.2em] text-[var(--accent)]">
+                Booking · #{guestModal.bookingId}
+              </p>
+              <h2 id="guest-modal-title" className="text-xl font-black text-gray-900 dark:text-gray-50">
+                Guests
+              </h2>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Review guest details and documents for this booking.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={close}
+              disabled={saving}
+              aria-label="Close guest dialog"
+              className="rounded-xl p-2 text-gray-500 transition hover:bg-gray-200 hover:text-gray-900 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+            >
+              <X size={18} />
+            </button>
+          </header>
 
-        <div className="p-4 overflow-y-auto flex-1 bg-white">
-          {guestModal.guests.map((g, idx) => (
-            <GuestCard key={idx} guest={g} index={idx} onUpdate={handleUpdateGuest} onRemove={(i) => setGuestModal({ ...guestModal, guests: guestModal.guests.filter((_, idx) => idx !== i) })} />
-          ))}
+          <div className="space-y-4 overflow-y-auto px-5 py-5 sm:px-7">
+            {error && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+                {error}
+              </div>
+            )}
+            {guestModal.guests.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-gray-300 bg-gray-50 px-5 py-8 text-center dark:border-gray-700 dark:bg-gray-800/60">
+                <Users className="mx-auto mb-2 text-gray-400" size={22} />
+                <p className="text-sm font-bold text-gray-700 dark:text-gray-200">No guests added</p>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Add guests to keep the booking manifest complete.</p>
+              </div>
+            )}
+            {guestModal.guests.map((guest, index) => (
+              <GuestCard
+                key={guest.id || `new-${index}`}
+                guest={guest}
+                index={index}
+                onChange={updateGuest}
+                onRemove={(removeIndex) => setGuestModal((current) => ({
+                  ...current,
+                  guests: current.guests.filter((_, guestIndex) => guestIndex !== removeIndex),
+                }))}
+                disabled={saving}
+              />
+            ))}
+            <button
+              type="button"
+              onClick={addGuest}
+              disabled={saving}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--accent)]/40 bg-[var(--accent)]/5 py-3 text-sm font-bold text-[var(--accent)] transition hover:bg-[var(--accent)]/10 disabled:opacity-50"
+            >
+              <UserPlus size={17} /> Add guest
+            </button>
+          </div>
 
-          <button onClick={handleAddGuest} className="w-full flex items-center justify-center gap-2 py-3 border-2 border-dashed border-blue-200 text-blue-600 rounded-xl hover:bg-blue-50 transition mb-4">
-            <UserPlus size={20} />
-            <span className="font-semibold">Add New Guest</span>
-          </button>
-        </div>
-
-        <div className="p-4 border-t bg-gray-50 flex gap-3">
-          <button onClick={() => setGuestModal({ open: false, guests: [], bookingId: null })} className="flex-1 py-3 text-gray-600 font-semibold">Cancel</button>
-          <motion.button 
-            animate={isError ? { x: [-10, 10, -10, 10, 0] } : {}}
-            onClick={handleSaveGuests}
-            className={`flex-1 py-3 font-semibold rounded-xl text-white shadow-lg flex items-center justify-center gap-2 transition-colors ${isError ? 'bg-red-500' : 'bg-blue-600 hover:bg-blue-700'}`}
-          >
-            <Check size={20} />
-            {isError ? "Name Required" : "Save All"}
-          </motion.button>
-        </div>
-      </motion.div>
-    </div>
+          <footer className="flex flex-col-reverse gap-3 border-t border-gray-100 bg-gray-50/80 px-5 py-4 dark:border-gray-700 dark:bg-gray-800 sm:flex-row sm:justify-end sm:px-7">
+            <button
+              type="button"
+              onClick={close}
+              disabled={saving}
+              className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-bold text-gray-600 transition hover:bg-white disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-black text-white transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+            >
+              {saving ? "Saving…" : "Save guests"}
+            </button>
+          </footer>
+        </Motion.form>
+      </Motion.div>
+    </AnimatePresence>
   );
 }
