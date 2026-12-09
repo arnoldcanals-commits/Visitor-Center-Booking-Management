@@ -12,6 +12,7 @@ import {
   Tooltip,
 } from "chart.js";
 import { Bar, Doughnut, Line } from "react-chartjs-2";
+import { Link } from "react-router-dom";
 import {
   Activity,
   Banknote,
@@ -373,18 +374,21 @@ function DashboardContent() {
       value: sourceData.bookings.length,
       icon: CalendarDays,
       tone: "violet",
+      to: "/bookings",
     },
     {
       label: `Visitors ${PERIOD_LABELS[period]}`,
       value: sourceData.guests,
       icon: Users,
       tone: "sky",
+      to: "/bookings",
     },
     {
       label: `Revenue ${PERIOD_LABELS[period]}`,
       value: formatCurrency(sourceData.revenue),
       icon: Banknote,
       tone: "emerald",
+      to: "/billing",
     },
     {
       label: "Average booking value",
@@ -393,84 +397,98 @@ function DashboardContent() {
         : 0),
       icon: TrendingUp,
       tone: "amber",
+      to: "/billing",
     },
     {
       label: "Pending bookings",
       value: sourceData.statusCounts.pending || 0,
       icon: Clock3,
       tone: "orange",
+      to: "/bookings",
     },
     {
       label: "Confirmed / completed",
       value: confirmedCount,
       icon: TicketCheck,
       tone: "teal",
+      to: "/bookings",
     },
     {
       label: `Check-ins ${PERIOD_LABELS[period]}`,
       value: checkInCount,
       icon: UserCheck,
       tone: "blue",
+      to: "/tracking",
     },
     {
       label: "Active events now",
       value: activeEventCount,
       icon: CalendarCheck,
       tone: "rose",
+      to: "/events",
     },
     {
       label: `New accounts ${PERIOD_LABELS[period]}`,
       value: sourceData.users.length,
       icon: Activity,
       tone: "indigo",
+      to: "/users",
     },
     {
       label: `Permits ${PERIOD_LABELS[period]}`,
       value: sourceData.permits.length,
       icon: Star,
       tone: "fuchsia",
+      to: "/permit",
     },
     {
       label: `Paid / verified ${PERIOD_LABELS[period]}`,
       value: formatCurrency(sourceData.paidRevenue),
       icon: Banknote,
       tone: "emerald",
+      to: "/billing",
     },
     {
       label: "Outstanding invoices",
       value: formatCurrency(sourceData.outstandingRevenue),
       icon: Clock3,
       tone: "orange",
+      to: "/billing",
     },
     {
       label: "Completion rate",
       value: `${completionRate.toFixed(1)}%`,
       icon: TicketCheck,
       tone: "teal",
+      to: "/bookings",
     },
     {
       label: "Cancel / reject rate",
       value: `${cancellationRate.toFixed(1)}%`,
       icon: Activity,
       tone: "rose",
+      to: "/bookings",
     },
     {
       label: "Average party size",
       value: averagePartySize.toFixed(1),
       icon: Users,
       tone: "blue",
+      to: "/bookings",
     },
     {
       label: "Average review rating",
       value: sourceData.averageRating ? `${sourceData.averageRating.toFixed(1)} / 5` : "N/A",
       icon: Star,
       tone: "amber",
+      to: "/ratings",
     },
     {
       label: `Reviews ${PERIOD_LABELS[period]}`,
       value: sourceData.reviews.length,
       icon: Star,
       tone: "indigo",
+      to: "/ratings",
     },
   ];
 
@@ -716,10 +734,11 @@ function DashboardContent() {
         )}
 
         <section aria-label={`Dashboard statistics for ${PERIOD_LABELS[period]}`} className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          {stats.map(({ label, value, icon: Icon, tone }) => (
-            <article
+          {stats.map(({ label, value, icon: Icon, tone, to }) => (
+            <Link
+              to={to}
               key={label}
-              className="group rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-gray-700/70 dark:bg-gray-800"
+              className="group block rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:border-gray-700/70 dark:bg-gray-800"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -732,15 +751,15 @@ function DashboardContent() {
                   {createElement(Icon, { "aria-hidden": true, size: 21 })}
                 </span>
               </div>
-            </article>
+            </Link>
           ))}
         </section>
 
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-          <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800 xl:col-span-2">
+          <DashboardLinkCard to="/bookings" className="xl:col-span-2">
             <div className="mb-5 flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Booking trend</h2>
+                <h2 className="text-lg font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Booking trend</h2>
                 <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                   {period === "today" ? "By hour" : period === "month" ? "By day of the month" : period === "year" ? "By month" : "By year"}
                 </p>
@@ -754,11 +773,11 @@ function DashboardContent() {
                 ? <Bar data={trendChartData} options={barOptions} />
                 : <EmptyState message={`No bookings ${PERIOD_LABELS[period]}.`} />}
             </div>
-          </article>
+          </DashboardLinkCard>
 
-          <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800">
+          <DashboardLinkCard to="/bookings">
             <div className="mb-4">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Booking status</h2>
+              <h2 className="text-lg font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Booking status</h2>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Distribution for {PERIOD_LABELS[period]}</p>
             </div>
             <div className="h-72">
@@ -766,14 +785,14 @@ function DashboardContent() {
                 ? <Doughnut data={statusChartData} options={doughnutOptions} />
                 : <EmptyState message="No booking statuses to show." />}
             </div>
-          </article>
+          </DashboardLinkCard>
         </section>
 
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-          <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800 xl:col-span-2">
+          <DashboardLinkCard to="/packages" className="xl:col-span-2">
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Popular packages</h2>
+                <h2 className="text-lg font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Popular packages</h2>
                 <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Most booked for {PERIOD_LABELS[period]}</p>
               </div>
               <span className="rounded-xl bg-cyan-50 p-2.5 text-cyan-600 dark:bg-cyan-900/30 dark:text-cyan-300">
@@ -785,34 +804,44 @@ function DashboardContent() {
                 ? <Bar data={packageChartData} options={packageOptions} />
                 : <EmptyState message="No package bookings for this period." />}
             </div>
-          </article>
+          </DashboardLinkCard>
 
-          <article className="rounded-2xl border border-gray-100 bg-gradient-to-br from-violet-600 to-indigo-700 p-6 text-white shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="rounded-xl bg-white/15 p-3">
-                <Star aria-hidden="true" size={22} />
+          <article className="rounded-2xl border border-white/10 bg-gradient-to-br from-violet-600 to-indigo-700 p-6 text-white shadow-sm">
+            <Link
+              to="/ratings"
+              className="group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+            >
+              <div className="flex items-center justify-between">
+                <div className="rounded-xl bg-white/15 p-3">
+                  <Star aria-hidden="true" size={22} />
+                </div>
+                <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+                  {PERIOD_LABELS[period]}
+                </span>
               </div>
-              <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
-                {PERIOD_LABELS[period]}
-              </span>
-            </div>
-            <p className="mt-6 text-sm font-medium text-violet-100">Pending reviews</p>
-            <p className="mt-1 text-4xl font-bold">{formatNumber(pendingReviewCount)}</p>
-            <p className="mt-3 text-sm leading-6 text-violet-100">
-              Reviews awaiting a rating or follow-up, based on the records available to the admin dashboard.
-            </p>
-            <div className="mt-6 flex items-center gap-2 border-t border-white/20 pt-4 text-sm text-violet-100">
+              <p className="mt-6 text-sm font-medium text-violet-100">Pending reviews</p>
+              <p className="mt-1 text-4xl font-bold">{formatNumber(pendingReviewCount)}</p>
+              <p className="mt-3 text-sm leading-6 text-violet-100">
+                Reviews awaiting a rating or follow-up, based on the records available to the admin dashboard.
+              </p>
+            </Link>
+            <Link
+              to="/events"
+              className="group mt-6 flex items-center gap-2 rounded-xl border-t border-white/20 pt-4 text-sm text-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+            >
               <CalendarCheck aria-hidden="true" size={16} />
-              <span>{formatNumber(sourceData.events.length)} events in selected period</span>
-            </div>
+              <span className="transition-colors group-hover:text-white">
+                {formatNumber(sourceData.events.length)} events in selected period
+              </span>
+            </Link>
           </article>
         </section>
 
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-          <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800 xl:col-span-2">
+          <DashboardLinkCard to="/billing" className="xl:col-span-2">
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Revenue trend</h2>
+                <h2 className="text-lg font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Revenue trend</h2>
                 <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                   Billed revenue from confirmed and completed bookings, {PERIOD_LABELS[period]}.
                 </p>
@@ -826,11 +855,11 @@ function DashboardContent() {
                 ? <Line data={revenueChartData} options={revenueOptions} />
                 : <EmptyState message="No billed revenue for this period." />}
             </div>
-          </article>
+          </DashboardLinkCard>
 
-          <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800">
+          <DashboardLinkCard to="/billing">
             <div className="mb-4">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Payment status</h2>
+              <h2 className="text-lg font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Payment status</h2>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Invoices attached to bookings {PERIOD_LABELS[period]}.</p>
             </div>
             <div className="h-72">
@@ -838,7 +867,7 @@ function DashboardContent() {
                 ? <Doughnut data={paymentChartData} options={doughnutOptions} />
                 : <EmptyState message="No invoices for this period." />}
             </div>
-          </article>
+          </DashboardLinkCard>
         </section>
 
         <section>
@@ -849,40 +878,40 @@ function DashboardContent() {
             </p>
           </div>
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800">
-              <h3 className="font-semibold text-gray-900 dark:text-white">Check-ins by gender</h3>
+            <DashboardLinkCard to="/tracking">
+              <h3 className="font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Check-ins by gender</h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Recorded visitor profile</p>
               <div className="mt-4 h-64">
                 {genderEntries.length
                   ? <Doughnut data={genderChartData} options={doughnutOptions} />
                   : <EmptyState message="No demographic check-ins for this period." />}
               </div>
-            </article>
+            </DashboardLinkCard>
 
-            <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800">
-              <h3 className="font-semibold text-gray-900 dark:text-white">Visitor origin</h3>
+            <DashboardLinkCard to="/tracking">
+              <h3 className="font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Visitor origin</h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Local vs. international check-ins</p>
               <div className="mt-4 h-64">
                 {originEntries.length
                   ? <Doughnut data={originChartData} options={doughnutOptions} />
                   : <EmptyState message="No origin data for this period." />}
               </div>
-            </article>
+            </DashboardLinkCard>
 
-            <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800">
-              <h3 className="font-semibold text-gray-900 dark:text-white">Visitor age groups</h3>
+            <DashboardLinkCard to="/tracking">
+              <h3 className="font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Visitor age groups</h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Age distribution from check-ins</p>
               <div className="mt-4 h-64">
                 {ageEntries.length
                   ? <Bar data={ageChartData} options={barOptions} />
                   : <EmptyState message="No age data for this period." />}
               </div>
-            </article>
+            </DashboardLinkCard>
 
-            <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/70 dark:bg-gray-800 xl:col-span-2">
+            <DashboardLinkCard to="/tracking" className="xl:col-span-2">
               <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="font-semibold text-gray-900 dark:text-white">Busiest stations</h3>
+                  <h3 className="font-semibold text-gray-900 transition-colors group-hover:text-violet-600 dark:text-white dark:group-hover:text-violet-300">Busiest stations</h3>
                   <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Check-ins grouped by station</p>
                 </div>
                 <MapPin aria-hidden="true" className="text-cyan-600 dark:text-cyan-300" size={20} />
@@ -895,9 +924,9 @@ function DashboardContent() {
               <p className="mt-3 text-xs text-gray-400 dark:text-gray-500">
                 A visitor can be counted more than once if they check in at multiple stations.
               </p>
-            </article>
+            </DashboardLinkCard>
 
-            <article className="flex flex-col justify-between rounded-2xl border border-cyan-100 bg-gradient-to-br from-cyan-50 to-white p-6 shadow-sm dark:border-cyan-900/60 dark:from-cyan-950/50 dark:to-gray-800">
+            <DashboardLinkCard to="/tracking" className="flex flex-col justify-between border-cyan-100 bg-gradient-to-br from-cyan-50 to-white p-6 dark:border-cyan-900/60 dark:from-cyan-950/50 dark:to-gray-800">
               <div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-100 text-cyan-700 dark:bg-cyan-900/60 dark:text-cyan-300">
                   <Users aria-hidden="true" size={21} />
@@ -910,11 +939,22 @@ function DashboardContent() {
               <p className="mt-5 text-sm leading-6 text-gray-500 dark:text-gray-400">
                 Use this alongside the visitor profile charts to understand how guests move through the center.
               </p>
-            </article>
+            </DashboardLinkCard>
           </div>
         </section>
       </div>
     </>
+  );
+}
+
+function DashboardLinkCard({ to, children, className = "" }) {
+  return (
+    <Link
+      to={to}
+      className={`group block rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:border-gray-700/70 dark:bg-gray-800 ${className}`}
+    >
+      {children}
+    </Link>
   );
 }
 

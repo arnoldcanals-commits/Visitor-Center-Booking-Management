@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FaEnvelope, FaEye, FaEyeSlash, FaLock, FaUser } from "react-icons/fa";
 import { Link } from "react-router-dom";
 import api from "../api";
 import LoadingIndicator from "./LoadingIndicator";
 import { storeAuthTokens } from "../utils/authTokens";
 
-function Form({ route, method, onAuthSuccess, variant = "card", titleId }) {
+function Form({ route, method, onAuthSuccess, variant = "card", titleId, websiteName: configuredWebsiteName }) {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -16,6 +16,7 @@ function Form({ route, method, onAuthSuccess, variant = "card", titleId }) {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
+  const [websiteName, setWebsiteName] = useState(configuredWebsiteName || "Website Name");
 
   const isLogin = method === "login";
   const title = isLogin ? "Welcome back" : "Create your account";
@@ -24,6 +25,28 @@ function Form({ route, method, onAuthSuccess, variant = "card", titleId }) {
     "w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white";
   const passwordInputClass = `${inputClass} pr-12`;
   const labelClass = "mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200";
+
+  useEffect(() => {
+    if (configuredWebsiteName) {
+      setWebsiteName(configuredWebsiteName);
+      return undefined;
+    }
+
+    let active = true;
+    api.get("/api/site-info/")
+      .then(({ data }) => {
+        if (active && typeof data.website_name === "string" && data.website_name.trim()) {
+          setWebsiteName(data.website_name);
+        }
+      })
+      .catch((requestError) => {
+        console.error("Auth form site-info error:", requestError);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [configuredWebsiteName]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -79,7 +102,7 @@ function Form({ route, method, onAuthSuccess, variant = "card", titleId }) {
           <FaLock aria-hidden="true" />
         </div>
         <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-teal-700 dark:text-teal-300">
-          Visitor Center account
+          {websiteName} account
         </p>
         <h1 id={titleId} className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
           {title}
@@ -87,7 +110,7 @@ function Form({ route, method, onAuthSuccess, variant = "card", titleId }) {
         <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
           {isLogin
             ? "Sign in to manage your visits, bookings, and account."
-            : "Create an account to plan your next visitor center experience."}
+            : `Create an account to plan your next experience at ${websiteName}.`}
         </p>
       </div>
 

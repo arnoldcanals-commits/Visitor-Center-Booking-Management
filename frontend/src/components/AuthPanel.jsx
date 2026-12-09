@@ -1,10 +1,29 @@
-import { useState } from "react";
-import { FaArrowRight, FaCompass } from "react-icons/fa";
+import { useEffect, useState } from "react";
+import { FaCompass, FaInfoCircle } from "react-icons/fa";
+import api from "../api";
 import Form from "./Form.jsx";
 
 export default function AuthPanel({ defaultMode = "login", closePanel, onLoginSuccess }) {
   const [mode, setMode] = useState(defaultMode);
+  const [websiteName, setWebsiteName] = useState("Website Name");
   const isLogin = mode === "login";
+
+  useEffect(() => {
+    let active = true;
+    api.get("/api/site-info/")
+      .then(({ data }) => {
+        if (active && typeof data.website_name === "string" && data.website_name.trim()) {
+          setWebsiteName(data.website_name);
+        }
+      })
+      .catch((requestError) => {
+        console.error("Auth panel site-info error:", requestError);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div
@@ -29,7 +48,7 @@ export default function AuthPanel({ defaultMode = "login", closePanel, onLoginSu
                 <FaCompass aria-hidden="true" size={19} />
               </span>
               <div>
-                <p className="font-bold tracking-wide">VISITOR CENTER</p>
+                <p className="font-bold tracking-wide">{websiteName}</p>
                 <p className="text-xs text-teal-100/70">Plan your next visit</p>
               </div>
             </div>
@@ -48,7 +67,7 @@ export default function AuthPanel({ defaultMode = "login", closePanel, onLoginSu
 
             <div className="mt-9 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.07] p-4 backdrop-blur-sm">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-300/15 text-cyan-200">
-                <FaArrowRight aria-hidden="true" />
+                <FaInfoCircle aria-hidden="true" />
               </span>
               <div>
                 <p className="text-sm font-semibold">Simple, secure access</p>
@@ -77,6 +96,7 @@ export default function AuthPanel({ defaultMode = "login", closePanel, onLoginSu
               method={mode}
               variant="embedded"
               titleId="auth-panel-heading"
+              websiteName={websiteName}
               onAuthSuccess={isLogin ? () => {
                 onLoginSuccess?.();
                 closePanel();
@@ -85,7 +105,7 @@ export default function AuthPanel({ defaultMode = "login", closePanel, onLoginSu
 
             <div className="mt-7 border-t border-slate-100 pt-5 text-center dark:border-slate-800">
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                {isLogin ? "New to the Visitor Center?" : "Already have an account?"}{" "}
+                {isLogin ? `New to ${websiteName}?` : "Already have an account?"}{" "}
                 <button
                   type="button"
                   className="font-bold text-teal-700 transition hover:text-teal-900 hover:underline dark:text-teal-300 dark:hover:text-teal-200"

@@ -12,6 +12,7 @@ import {
   Plane,
   BadgeCheck,
   Home,
+  Palmtree,
   X,
 } from "lucide-react";
 
@@ -103,7 +104,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile }) {
   return (
     <>
       <aside
-        className={`relative hidden h-screen shrink-0 flex-col overflow-hidden bg-white transition-[width] duration-300 ease-in-out dark:bg-gray-900 md:flex ${
+        className={`relative hidden h-screen shrink-0 flex-col overflow-hidden bg-white shadow-lg transition-[width] duration-300 ease-in-out dark:bg-gray-900 md:flex ${
           collapsed ? "w-[68px]" : "w-64"
         }`}
       >
@@ -115,22 +116,30 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile }) {
         />
 
         <div
-          className={`flex h-16 shrink-0 items-center overflow-hidden border-b border-neutral-200 transition-[padding] duration-300 ease-in-out dark:border-neutral-800 ${
+          className={`relative flex min-h-[4rem] shrink-0 items-center transition-[padding] duration-300 ease-in-out ${
             collapsed ? "justify-center px-0" : "gap-2.5 px-4"
           }`}
         >
           <Link
             to="/"
-            className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+            aria-label={config?.website_name || "Website Name"}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform hover:scale-105"
             style={{ backgroundColor: accent }}
           >
-            <img className="h-5 w-auto" src="/VCMS.ico" alt="Logo" />
+            <Palmtree aria-hidden="true" className="h-5 w-5 text-white" strokeWidth={1.5} />
           </Link>
           {!collapsed && (
-            <span className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+            <span className="w-[10.5rem] flex-none whitespace-normal break-words font-inter text-base font-normal leading-tight tracking-tight text-neutral-900 dark:text-neutral-100">
               {config?.website_name || "Website Name"}
             </span>
           )}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0 left-0 -right-[3px] h-[3px]"
+            style={{
+              background: `linear-gradient(to left, ${accent}, color-mix(in srgb, ${accent} 30%, transparent))`,
+            }}
+          />
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 py-2">
@@ -154,15 +163,15 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile }) {
               <Link
                 to="/"
                 onClick={onCloseMobile}
-                className="flex min-w-0 items-center gap-2.5"
+                className="flex min-w-0 flex-1 items-center gap-3"
               >
                 <span
-                  className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform hover:scale-105"
                   style={{ backgroundColor: accent }}
                 >
-                  <img className="h-5 w-auto" src="/VCMS.ico" alt="Logo" />
+                  <Palmtree aria-hidden="true" className="h-5 w-5 text-white" strokeWidth={1.5} />
                 </span>
-                <span className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                <span className="min-w-0 flex-1 whitespace-normal break-words font-inter text-base font-normal leading-tight tracking-tight text-neutral-900 dark:text-neutral-100">
                   {config?.website_name || "Website Name"}
                 </span>
               </Link>

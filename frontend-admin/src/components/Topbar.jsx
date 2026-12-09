@@ -11,6 +11,17 @@ import {
   Sun,
   Moon,
   User,
+  BarChart2,
+  CheckCircle,
+  CreditCard,
+  Home,
+  MapPin,
+  Package,
+  Settings,
+  Ship,
+  Star,
+  Ticket,
+  Users,
 } from "lucide-react";
 import { AdminDataContext } from "../contexts/AdminDataContext";
 import { AuthContext } from "../contexts/AuthContext"; // Import AuthContext
@@ -26,6 +37,24 @@ import startOfWeek from "date-fns/startOfWeek";
 import getDay from "date-fns/getDay";
 import enUS from "date-fns/locale/en-US";
 import "react-big-calendar/lib/css/react-big-calendar.css";
+
+const PAGE_DETAILS = {
+  dashboard: { title: "Dashboard", icon: Home },
+  users: { title: "Users", icon: Users },
+  packages: { title: "Packages", icon: Package },
+  events: { title: "Events", icon: CalendarIcon },
+  bookings: { title: "Bookings", icon: Ticket },
+  affiliates: { title: "Affiliates", icon: Users },
+  transport: { title: "Transport", icon: Ship },
+  tracking: { title: "Guest Tracking", icon: MapPin },
+  permit: { title: "Permit Tracking", icon: CheckCircle },
+  ratings: { title: "Ratings", icon: Star },
+  reports: { title: "Reports", icon: BarChart2 },
+  billing: { title: "Billing", icon: CreditCard },
+  fees: { title: "Fees", icon: CreditCard },
+  systemsetting: { title: "System Settings", icon: Settings },
+  profile: { title: "Profile", icon: User },
+};
 
 
 function DarkModeSwitch() {
@@ -72,7 +101,6 @@ export default function TopBar({
   const { adminData, updateItem } = useContext(AdminDataContext);
   const { user, authTokens } = useContext(AuthContext); // user = decoded JWT (minimal), fullProfile = fetched from backend
 
-  const [pageTitle, setPageTitle] = useState("Dashboard");
   const [showNotif, setShowNotif] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -84,6 +112,12 @@ export default function TopBar({
   const notifRef = useRef();
   const calendarRef = useRef();
   const profileRef = useRef();
+  const pageKey = location.pathname.split("/").filter(Boolean)[0] || "dashboard";
+  const pageDetails = PAGE_DETAILS[pageKey] || {
+    title: pageKey.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
+    icon: Home,
+  };
+  const PageIcon = pageDetails.icon;
 
   const localizer = dateFnsLocalizer({
     format,
@@ -92,11 +126,6 @@ export default function TopBar({
     getDay,
     locales: { "en-US": enUS },
   });
-
-  useEffect(() => {
-    const path = location.pathname.split("/").filter(Boolean).pop();
-    setPageTitle(path ? path.charAt(0).toUpperCase() + path.slice(1) : "Dashboard");
-  }, [location.pathname]);
 
   // ✨ FILTER LOGIC: Matches notification.user (ID) with the decoded user.user_id
   const myNotifications = useMemo(() => {
@@ -155,7 +184,7 @@ export default function TopBar({
     <div
       data-html2canvas-ignore="true"
       data-screenshot-exclude="true"
-      className="sticky top-0 z-50 bg-white dark:bg-gray-900 border-b border-[var(--accent)] px-4 sm:px-6 py-3 flex items-center justify-between shadow-md"
+      className="sticky top-0 z-50 bg-white dark:bg-gray-900 px-4 sm:px-6 py-3 flex items-center justify-between shadow-md"
     >
       <div className="flex items-center gap-3">
         <button
@@ -175,7 +204,17 @@ export default function TopBar({
         >
           <Menu size={20} />
         </button>
-        <div className="text-lg font-semibold text-[var(--accent)] tracking-wide">{pageTitle}</div>
+        <div
+          className="inline-flex max-w-full items-center gap-2 rounded-full border px-3 py-1.5 font-inter text-sm font-medium leading-none tracking-tight shadow-sm"
+          style={{
+            backgroundColor: "color-mix(in srgb, var(--accent) 12%, transparent)",
+            borderColor: "color-mix(in srgb, var(--accent) 30%, transparent)",
+            color: "var(--accent)",
+          }}
+        >
+          <PageIcon aria-hidden="true" size={16} />
+          <span className="truncate">{pageDetails.title}</span>
+        </div>
       </div>
 
       <div className="flex items-center space-x-3 sm:space-x-4 relative">
@@ -272,6 +311,14 @@ export default function TopBar({
           }}
         />
       )}
+
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 -left-[3px] right-0 h-[3px]"
+        style={{
+          background: "linear-gradient(to right, var(--accent), color-mix(in srgb, var(--accent) 30%, transparent))",
+        }}
+      />
 
       <style>{`
         @keyframes fadeIn {

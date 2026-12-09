@@ -78,7 +78,7 @@ export default function TopBar({ search: propSearch, setSearch: propSetSearch })
     <header
       data-html2canvas-ignore="true"
       data-screenshot-exclude="true"
-      className="sticky top-0 z-50 bg-white dark:bg-gray-900 shadow-md min-h-[64px] border-b border-[var(--accent)] pb-2 pt-2"
+      className="sticky top-0 z-50 bg-white dark:bg-gray-900 shadow-md min-h-[64px] pb-2 pt-2"
     >
       {authPanelOpen && (
         <AuthPanel
@@ -94,7 +94,7 @@ export default function TopBar({ search: propSearch, setSearch: propSetSearch })
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 ">
-        <div className="flex justify-between items-center h-16">
+        <div className="flex justify-between items-center h-10">
           <button
             type="button"
             onClick={() => setSidebarCollapsed((current) => !current)}
@@ -276,7 +276,13 @@ export default function TopBar({ search: propSearch, setSearch: propSetSearch })
         </div>
       )}
 
-      
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 -left-[3px] right-0 h-[3px]"
+        style={{
+          background: "linear-gradient(to right, var(--accent), color-mix(in srgb, var(--accent) 30%, transparent))",
+        }}
+      />
     </header>
   );
 }
