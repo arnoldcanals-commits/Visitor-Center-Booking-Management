@@ -219,6 +219,14 @@ class AffiliateAdminApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertFalse(response.data["is_active"])
 
+        response = self.client.patch(
+            reverse("admin-affiliate-detail", kwargs={"pk": affiliate_id}),
+            {"default_commission_rate": "17.50"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["default_commission_rate"], "17.50")
+
     def test_admin_can_set_a_fee_type_default_affiliate(self):
         affiliate = Affiliate.objects.create(name="Default fee partner")
 

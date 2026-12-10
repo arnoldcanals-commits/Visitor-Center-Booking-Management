@@ -127,6 +127,62 @@ class PublicArticleTests(TestCase):
         self.assertEqual(response.data["content"], content)
 
 
+class AdminPackageConfigurationTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            email="package-admin@example.com",
+            username="package-admin",
+            password="test-password",
+            is_staff=True,
+        )
+        self.package = TourPackage.objects.create(
+            name="Configurable package",
+            digest="Package configuration test",
+            description="A package for admin configuration tests",
+            base_price="100.00",
+        )
+        self.template = PermitTemplate.objects.create(
+            name="Standard permit",
+            file="permit_templates/standard.docx",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_multipart_update_applies_permit_requirement_and_template_selection(self):
+        url = reverse("admin-tour-package-detail", kwargs={"pk": self.package.id})
+
+        response = self.client.patch(
+            url,
+            {
+                "requires_permit": "true",
+                "permit_templates": json.dumps([self.template.id]),
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.package.refresh_from_db()
+        self.assertTrue(self.package.requires_permit)
+        self.assertEqual(
+            list(self.package.permit_templates.values_list("id", flat=True)),
+            [self.template.id],
+        )
+
+        response = self.client.patch(
+            url,
+            {
+                "requires_permit": "false",
+                "permit_templates": "[]",
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.package.refresh_from_db()
+        self.assertFalse(self.package.requires_permit)
+        self.assertFalse(self.package.permit_templates.exists())
+
+
 class BookingRequirementsAndMessagesTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(

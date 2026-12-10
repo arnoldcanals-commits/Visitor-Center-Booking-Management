@@ -7,6 +7,7 @@ const emptyForm = {
   description: "",
   default_amount: "",
   default_affiliate: "",
+  default_commission_rate: "",
   is_active: true,
 };
 
@@ -20,6 +21,7 @@ export default function FeesManager() {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   // -------------------------
   // Fetch Fee Types
@@ -66,20 +68,25 @@ export default function FeesManager() {
   const openCreateModal = () => {
     setForm(emptyForm);
     setEditingId(null);
+    setSaveError("");
     setIsModalOpen(true);
   };
 
   const openEditModal = (fee) => {
+    const affiliateId = fee.default_affiliate == null
+      ? ""
+      : String(fee.default_affiliate);
+    const affiliate = affiliates.find((item) => String(item.id) === affiliateId);
     setForm({
       name: fee.name,
       description: fee.description || "",
       default_amount: fee.default_amount,
-      default_affiliate: fee.default_affiliate == null
-        ? ""
-        : String(fee.default_affiliate),
+      default_affiliate: affiliateId,
+      default_commission_rate: affiliate?.default_commission_rate ?? "",
       is_active: fee.is_active,
     });
     setEditingId(fee.id);
+    setSaveError("");
     setIsModalOpen(true);
   };
 
@@ -87,6 +94,7 @@ export default function FeesManager() {
     setIsModalOpen(false);
     setEditingId(null);
     setForm(emptyForm);
+    setSaveError("");
   };
 
   // -------------------------
@@ -95,25 +103,51 @@ export default function FeesManager() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
+    setSaveError("");
+    let saved = false;
+    let feeSaved = false;
 
     try {
       const payload = {
         ...form,
         default_affiliate: form.default_affiliate || null,
       };
+      delete payload.default_commission_rate;
+      let feeResponse;
       if (editingId) {
-        await api.put(`api/site_admin/fee-types/${editingId}/`, payload);
+        feeResponse = await api.put(`api/site_admin/fee-types/${editingId}/`, payload);
       } else {
-        await api.post("api/site_admin/fee-types/", payload);
+        feeResponse = await api.post("api/site_admin/fee-types/", payload);
+        setEditingId(feeResponse.data.id);
+      }
+      feeSaved = true;
+
+      if (form.default_affiliate) {
+        await api.patch(`api/site_admin/affiliates/${form.default_affiliate}/`, {
+          default_commission_rate: form.default_commission_rate === ""
+            ? null
+            : form.default_commission_rate,
+        });
       }
 
       closeModal();
-      fetchFees();
+      saved = true;
     } catch (err) {
       console.error("Save failed:", err);
+      const data = err.response?.data;
+      const details = data && typeof data === "object"
+        ? Object.entries(data)
+          .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(" ") : value}`)
+          .join(" | ")
+        : "";
+      setSaveError(feeSaved
+        ? `Fee saved, but the affiliate commission could not be updated. ${details}`
+        : details || "Could not save this fee and affiliate commission.");
     } finally {
       setSaving(false);
     }
+
+    if (saved) await fetchFees();
   };
 
   // -------------------------
@@ -206,6 +240,14 @@ export default function FeesManager() {
                       {affiliates.find(
                         (affiliate) => affiliate.id === fee.default_affiliate
                       )?.name || "Affiliate"}
+                      {(() => {
+                        const affiliate = affiliates.find(
+                          (item) => item.id === fee.default_affiliate
+                        );
+                        return affiliate?.default_commission_rate == null
+                          ? " · no default rate"
+                          : ` · ${affiliate.default_commission_rate}% commission`;
+                      })()}
                     </p>
                   )}
                 </div>
@@ -309,7 +351,17 @@ export default function FeesManager() {
               <select
                 name="default_affiliate"
                 value={form.default_affiliate}
-                onChange={handleChange}
+                onChange={(event) => {
+                  const affiliateId = event.target.value;
+                  const affiliate = affiliates.find(
+                    (item) => String(item.id) === affiliateId
+                  );
+                  setForm((current) => ({
+                    ...current,
+                    default_affiliate: affiliateId,
+                    default_commission_rate: affiliate?.default_commission_rate ?? "",
+                  }));
+                }}
                 className="w-full border p-2 rounded dark:bg-gray-700 dark:text-gray-50 dark:border-gray-600"
               >
                 <option value="">No default affiliate</option>
@@ -327,6 +379,33 @@ export default function FeesManager() {
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 New bill items using this fee will start with this affiliate. You can change it on the bill.
               </p>
+
+              {form.default_affiliate && (
+                <>
+                  <label className="block text-sm font-medium">
+                    Default affiliate commission (%)
+                    <input
+                      name="default_commission_rate"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={form.default_commission_rate}
+                      onChange={handleChange}
+                      className="mt-1 w-full border p-2 rounded dark:bg-gray-700 dark:text-gray-50 dark:border-gray-600"
+                    />
+                  </label>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    This updates the affiliate&apos;s default rate for future percentage-based commissions. Existing bill items keep their saved rates.
+                  </p>
+                </>
+              )}
+
+              {saveError && (
+                <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                  {saveError}
+                </p>
+              )}
 
               <label className="flex items-center gap-2 text-sm">
                 <input

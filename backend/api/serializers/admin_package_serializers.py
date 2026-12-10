@@ -176,8 +176,12 @@ class AdminTourPackageSerializer(serializers.ModelSerializer):
     def to_internal_value(self, data):
         if "permit_templates" in data and isinstance(data.get("permit_templates"), str):
             try:
+                permit_templates = json.loads(data.get("permit_templates"))
                 data = data.copy()
-                data["permit_templates"] = json.loads(data["permit_templates"])
+                if hasattr(data, "setlist"):
+                    data.setlist("permit_templates", permit_templates)
+                else:
+                    data["permit_templates"] = permit_templates
             except json.JSONDecodeError as error:
                 raise serializers.ValidationError({
                     "permit_templates": "Expected a JSON array of template IDs."

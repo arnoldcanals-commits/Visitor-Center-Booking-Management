@@ -95,6 +95,30 @@ export const StationProvider = ({ children }) => {
   // ------------------------------
   // QR SCAN
   // ------------------------------
+  const scanEmployeeAttendance = async ({ code, assignment, action }) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      const response = await api.post("api/station/employee-attendance/scan/", {
+        code,
+        assignment,
+        action,
+      });
+      return response.data;
+    } catch (err) {
+      console.error("Employee attendance scan failed:", err);
+      const data = err.response?.data;
+      const firstFieldError = data && Object.values(data).find((value) => Array.isArray(value));
+      throw new Error(
+        data?.detail ||
+        firstFieldError?.[0] ||
+        "Employee attendance scan failed."
+      );
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+
   const scanQR = async ({ code, latitude, longitude }) => {
     if (!station) {
       throw new Error("No station assigned.");
@@ -113,30 +137,6 @@ export const StationProvider = ({ children }) => {
         typeof longitude === "number"
           ? Number(longitude).toFixed(8)
           : null,
-    };
-
-    const scanEmployeeAttendance = async ({ code, assignment, action }) => {
-      if (submittingRef.current) return;
-      submittingRef.current = true;
-      try {
-        const response = await api.post("api/station/employee-attendance/scan/", {
-          code,
-          assignment,
-          action,
-        });
-        return response.data;
-      } catch (err) {
-        console.error("Employee attendance scan failed:", err);
-        const data = err.response?.data;
-        const firstFieldError = data && Object.values(data).find((value) => Array.isArray(value));
-        throw new Error(
-          data?.detail ||
-          firstFieldError?.[0] ||
-          "Employee attendance scan failed."
-        );
-      } finally {
-        submittingRef.current = false;
-      }
     };
 
     try {
