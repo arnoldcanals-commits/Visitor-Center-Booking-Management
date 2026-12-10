@@ -46,6 +46,7 @@ class TourGuideProfileView(AuditActorMixin, generics.RetrieveUpdateAPIView):
     serializer_class = TourGuideProfileSerializer
 
     def get_object(self):
+        TourEvent.refresh_guide_statuses()
         return self.request.user
 
 
@@ -57,6 +58,7 @@ class TourGuideStatusUpdateView(AuditActorMixin, generics.UpdateAPIView):
     serializer_class = TourGuideStatusSerializer
 
     def get_object(self):
+        TourEvent.refresh_guide_statuses()
         return self.request.user
 
 

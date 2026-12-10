@@ -11,7 +11,7 @@ import {
 
 export const AuthContext = createContext();
 
-const STAFF_ROLES = ["tour_guide", "staff", "station_staff", "admin","driver"];
+const STAFF_ROLES = ["tour_guide", "staff", "station_staff", "admin", "driver", "ranger", "affiliate"];
 const DEFAULT_ACCENT = "#8b5cf6";
 
 // Returns true/false if we can determine expiry, or null if the token
@@ -232,6 +232,7 @@ export const AuthProvider = ({ children }) => {
   const isStationStaff = user?.role === "station_staff";
   const isAdmin = user?.role === "admin";
   const isDriver = user?.role === "driver";
+  const isAffiliate = user?.role === "affiliate";
   return (
     <AuthContext.Provider
       value={{
@@ -249,6 +250,7 @@ export const AuthProvider = ({ children }) => {
         isStationStaff,
         isAdmin,
         isDriver,
+        isAffiliate,
       }}
     >
       {!loading && children}

@@ -29,6 +29,7 @@ from ..models import (
     SystemSetting
 )
 from billing.models import Bill, BillItem, FeeType, BillTemplate
+from permit.models import Permit as PermitRequest
 
 # ============================================================
 # 🔹 BASE ADMIN SERIALIZER
@@ -132,6 +133,8 @@ class AdminBookingSerializer(AdminBaseSerializer):
     itinerary_id = serializers.IntegerField(source="itinerary.id", read_only=True)
     bill_reference=serializers.CharField(source="bill.reference_no",read_only=True)
     guests = serializers.SerializerMethodField()
+    permit_requests = serializers.SerializerMethodField()
+    unread_message_count = serializers.SerializerMethodField()
 
     class Meta(AdminBaseSerializer.Meta):
         model = Booking
@@ -141,11 +144,88 @@ class AdminBookingSerializer(AdminBaseSerializer):
             "bill_reference",
         ]
 
+    def validate(self, attrs):
+        status_value = attrs.get("status", getattr(self.instance, "status", None))
+        if status_value not in ("approved", "active"):
+            return attrs
+
+        booking = self.instance
+        package = attrs.get("package", getattr(booking, "package", None))
+        event = attrs.get("event", getattr(booking, "event", None))
+        if package and package.requires_tour_guide and (
+            not event or not event.assigned_guide_id
+        ):
+            raise serializers.ValidationError({
+                "status": "Assign a tour guide to this booking's event before approving or activating it."
+            })
+
+        permit_required = bool(
+            (package and package.requires_permit)
+            or (event and event.requires_permit)
+        )
+        if permit_required and (
+            not booking
+            or not PermitRequest.objects.filter(booking=booking).exists()
+        ):
+            raise serializers.ValidationError({
+                "status": "A permit request is required before approving or activating this booking."
+            })
+        return attrs
+
     def get_guests(self, obj):
         return [
             AdminGuestSerializer(bg.guest, context=self.context).data
             for bg in obj.booking_guests.select_related("guest")
         ]
+
+    def get_permit_requests(self, obj):
+        return PermitRequestSummarySerializer(
+            obj.permit_requests.all(),
+            many=True,
+            context=self.context,
+        ).data
+
+    def get_unread_message_count(self, obj):
+        if hasattr(obj, "unread_message_count"):
+            return obj.unread_message_count
+        request = self.context.get("request")
+        if not request:
+            return 0
+        return obj.messages.filter(
+            recipient=request.user,
+            is_read=False,
+        ).count()
+
+
+class PermitRequestSummarySerializer(serializers.ModelSerializer):
+    template_name = serializers.CharField(source="template.name", read_only=True)
+    guest_names = serializers.SerializerMethodField()
+    generated_pdf_url = serializers.SerializerMethodField()
+    signed_pdf_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PermitRequest
+        fields = [
+            "id", "booking", "template", "template_name", "status",
+            "fee_amount", "guest_names", "generated_pdf_url", "signed_pdf_url",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_guest_names(self, obj):
+        return [guest.full_name for guest in obj.guests.all()]
+
+    def _file_url(self, file_field):
+        request = self.context.get("request")
+        if not file_field:
+            return None
+        return request.build_absolute_uri(file_field.url) if request else file_field.url
+
+    def get_generated_pdf_url(self, obj):
+        return self._file_url(obj.generated_pdf)
+
+    def get_signed_pdf_url(self, obj):
+        return self._file_url(obj.signed_pdf)
 
 
 # ============================================================
@@ -235,10 +315,10 @@ class AdminTourEventSerializer(AdminBaseSerializer):
     is_full = serializers.ReadOnlyField()
 
     event_stations = AdminEventStationSerializer(
-       
         many=True,
         required=False
     )
+    booking_permits = serializers.SerializerMethodField()
 
     class Meta(AdminBaseSerializer.Meta):
         model = TourEvent
@@ -258,6 +338,56 @@ class AdminTourEventSerializer(AdminBaseSerializer):
             )
 
         return event
+
+    def validate(self, attrs):
+        package = attrs.get("package", getattr(self.instance, "package", None))
+        guide = attrs.get(
+            "assigned_guide",
+            getattr(self.instance, "assigned_guide", None),
+        )
+        is_active = attrs.get("is_active", getattr(self.instance, "is_active", True))
+        if guide and guide.status == "on_leave":
+            raise serializers.ValidationError({
+                "assigned_guide": "A tour guide on leave cannot be assigned to an event."
+            })
+        if (
+            is_active
+            and package
+            and package.requires_tour_guide
+            and not guide
+        ):
+            raise serializers.ValidationError({
+                "assigned_guide": "Assign a tour guide before activating an event for this package."
+            })
+        if guide and package:
+            start_date = attrs.get("start_date", getattr(self.instance, "start_date", None))
+            end_date = attrs.get("end_date", getattr(self.instance, "end_date", None))
+            if start_date and end_date:
+                conflicts = TourEvent.objects.filter(
+                    assigned_guide=guide,
+                    is_archived=False,
+                    start_date__lte=end_date,
+                    end_date__gte=start_date,
+                )
+                if self.instance:
+                    conflicts = conflicts.exclude(pk=self.instance.pk)
+                if conflicts.exists():
+                    raise serializers.ValidationError({
+                        "assigned_guide": "This tour guide is already assigned to an event on overlapping dates."
+                    })
+        return attrs
+
+    def get_booking_permits(self, obj):
+        permits = [
+            permit
+            for booking in obj.bookings.all()
+            for permit in booking.permit_requests.all()
+        ]
+        return PermitRequestSummarySerializer(
+            permits,
+            many=True,
+            context=self.context,
+        ).data
 
     def update(self, instance, validated_data):
 

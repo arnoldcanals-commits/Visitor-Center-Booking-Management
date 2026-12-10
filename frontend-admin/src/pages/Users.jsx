@@ -1,10 +1,11 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useContext } from "react";
 import api from "../api";
 import { Archive, ArchiveRestore, Users2 } from "lucide-react";
 import AccentBadge from "../components/AccentBadge";
 import UserFormModal from "../components/users/UserFormModal";
+import { AdminDataContext } from "../contexts/AdminDataContext";
 
-const ROLES = ["admin", "tourist", "tour_guide", "staff", "station_staff", "driver", "ranger"];
+const ROLES = ["admin", "tourist", "tour_guide", "staff", "station_staff", "driver", "ranger", "affiliate"];
 const ASSIGNABLE_ROLES = ROLES.filter((r) => r !== "admin");
 
 const STATUS_OPTIONS = [
@@ -25,6 +26,7 @@ const STATUS_COLORS = {
 const USERS_ENDPOINT = "api/site_admin/users/";
 
 export default function Users() {
+  const { adminData } = useContext(AdminDataContext);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -419,6 +421,7 @@ export default function Users() {
           user={editData}
           roles={ASSIGNABLE_ROLES}
           statusOptions={STATUS_OPTIONS}
+          affiliates={adminData.affiliates || []}
           formatRole={formatRole}
           roleLocked={roleLocked}
           onSubmit={handleSubmit}

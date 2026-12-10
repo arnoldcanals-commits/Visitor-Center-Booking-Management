@@ -22,6 +22,8 @@ import {
   Star,
   Ticket,
   Users,
+  MessageSquare,
+  X,
 } from "lucide-react";
 import { AdminDataContext } from "../contexts/AdminDataContext";
 import { AuthContext } from "../contexts/AuthContext"; // Import AuthContext
@@ -29,6 +31,7 @@ import { Link } from "react-router-dom";
 import NotificationBell from "./Notifications";
 import Profile from "./Profile";
 import api from "../api";
+import AffiliateMessagesPopover from "./AffiliateMessagesPopover";
 // Big Calendar Imports
 import { Calendar as BigCalendar, dateFnsLocalizer } from "react-big-calendar";
 import format from "date-fns/format";
@@ -45,6 +48,7 @@ const PAGE_DETAILS = {
   events: { title: "Events", icon: CalendarIcon },
   bookings: { title: "Bookings", icon: Ticket },
   affiliates: { title: "Affiliates", icon: Users },
+  "affiliate-messages": { title: "Affiliate Messages", icon: MessageSquare },
   transport: { title: "Transport", icon: Ship },
   tracking: { title: "Guest Tracking", icon: MapPin },
   permit: { title: "Permit Tracking", icon: CheckCircle },
@@ -102,6 +106,7 @@ export default function TopBar({
   const { user, authTokens } = useContext(AuthContext); // user = decoded JWT (minimal), fullProfile = fetched from backend
 
   const [showNotif, setShowNotif] = useState(false);
+  const [showMessages, setShowMessages] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -110,6 +115,7 @@ export default function TopBar({
   const [fullProfile, setFullProfile] = useState(null);
 
   const notifRef = useRef();
+  const messagesRef = useRef();
   const calendarRef = useRef();
   const profileRef = useRef();
   const pageKey = location.pathname.split("/").filter(Boolean)[0] || "dashboard";
@@ -136,10 +142,14 @@ export default function TopBar({
     });
   }, [adminData.notifications, user]);
   const unreadCount = myNotifications.filter((n) => !n.is_read).length;
+  const unreadMessageCount = myNotifications.filter(
+    (notification) => !notification.is_read && notification.notification_type === "message"
+  ).length;
 
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (notifRef.current && !notifRef.current.contains(event.target)) setShowNotif(false);
+      if (messagesRef.current && !messagesRef.current.contains(event.target)) setShowMessages(false);
       if (calendarRef.current && !calendarRef.current.contains(event.target)) setShowCalendar(false);
       if (profileRef.current && !profileRef.current.contains(event.target)) setShowProfileMenu(false);
     };
@@ -247,6 +257,26 @@ export default function TopBar({
         </div>
 
         <NotificationBell />
+        <div className="relative" ref={messagesRef}>
+          <button
+            type="button"
+            onClick={() => setShowMessages((open) => !open)}
+            aria-label="Affiliate messages"
+            aria-expanded={showMessages}
+            aria-haspopup="dialog"
+            className="relative rounded-full p-2 text-[var(--accent)] transition hover:bg-gray-100 dark:hover:bg-gray-800"
+          >
+            {showMessages ? <X size={22} /> : <MessageSquare size={22} />}
+            {unreadMessageCount > 0 && (
+              <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                {unreadMessageCount > 99 ? "99+" : unreadMessageCount}
+              </span>
+            )}
+          </button>
+          {showMessages && (
+            <AffiliateMessagesPopover onNavigate={() => setShowMessages(false)} />
+          )}
+        </div>
         
         {/* Dark mode */}
         <DarkModeSwitch />

@@ -1,6 +1,6 @@
 import moment from "moment";
 import { useContext } from "react";
-import { Clock } from "lucide-react";
+import { Clock, FileText, MessageSquare } from "lucide-react";
 import { AdminDataContext } from "../../contexts/AdminDataContext";
 
 export default function BookingTable({
@@ -15,6 +15,7 @@ export default function BookingTable({
   setGuestModal,
   openAssignEvent,
   onOpenBill,
+  openMessages,
 }) {
   const { updateItem } = useContext(AdminDataContext);
 
@@ -71,6 +72,7 @@ export default function BookingTable({
         {bookings.map((b) => {
           const isArchived = b.is_archived;
           const isUnread = b.read_byStaff === false;
+          const unreadMessageCount = Number(b.unread_message_count || 0);
           const isSelected = selectedIds.includes(b.id);
           const statusMeta = statusChoices.find((s) => s.value === b.status);
           const showCancellationRequestIcon =
@@ -141,6 +143,24 @@ export default function BookingTable({
                 {/* 4. Package & Event */}
                 <div className="col-span-2 mb-3 md:mb-0">
                   <p className="text-xs font-semibold text-gray-800 dark:text-white">{b.package_name || "Custom"}</p> 
+                  {b.permit_requests?.map((permit) => (
+                    <div key={permit.id} className="mt-1">
+                      {permit.generated_pdf_url || permit.signed_pdf_url ? (
+                        <a
+                          href={permit.signed_pdf_url || permit.generated_pdf_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--accent)] hover:underline"
+                        >
+                          <FileText size={11} /> {permit.template_name}: {permit.status}
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-gray-500">
+                          <FileText size={11} /> {permit.template_name}: {permit.status}
+                        </span>
+                      )}
+                    </div>
+                  ))}
                   <button
                     disabled={isArchived}
                     onClick={() => { markAsRead(b); openAssignEvent(b); }}
@@ -216,6 +236,24 @@ export default function BookingTable({
 
                 {/* 7. Actions - justified to the end, pencil moved after the label */}
                 <div className="col-span-1 flex justify-end mt-4 md:mt-0">
+                  <button
+                    type="button"
+                    onClick={() => openMessages?.(b)}
+                    disabled={isArchived}
+                    title={unreadMessageCount ? `${unreadMessageCount} unread client message${unreadMessageCount === 1 ? "" : "s"}` : "Message visitor and suggest dates"}
+                    aria-label={unreadMessageCount ? `Open booking messages, ${unreadMessageCount} unread` : "Message visitor and suggest dates"}
+                    className="mr-3 flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline disabled:opacity-40"
+                  >
+                    <span className="relative inline-flex">
+                      <MessageSquare size={15} />
+                      {unreadMessageCount > 0 && (
+                        <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-none text-white">
+                          {unreadMessageCount > 99 ? "99+" : unreadMessageCount}
+                        </span>
+                      )}
+                    </span>
+                    <span className="md:hidden">{unreadMessageCount ? "New message" : "Message"}</span>
+                  </button>
                   <button
                     onClick={() => { markAsRead(b); openEdit(b); }}
                     disabled={isArchived}

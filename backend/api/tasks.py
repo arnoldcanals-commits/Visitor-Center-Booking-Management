@@ -2,7 +2,7 @@ from celery import shared_task
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Booking
+from .models import Booking, TourEvent
 
 
 @shared_task
@@ -21,3 +21,8 @@ def reject_pending_bookings_after_start():
             rejected_count += 1
 
     return rejected_count
+
+
+@shared_task
+def refresh_tour_guide_statuses():
+    return TourEvent.refresh_guide_statuses()

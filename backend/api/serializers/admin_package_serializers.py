@@ -1,3 +1,5 @@
+import json
+
 from django.db import transaction
 from rest_framework import serializers
 
@@ -88,6 +90,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from ..models import Activity, TourPackage, TourPackageImage
+from permit.models import PermitTemplate
 
 
 class AdminTourPackageImageSerializer(serializers.ModelSerializer):
@@ -114,7 +117,8 @@ class AdminTourPackageListSerializer(serializers.ModelSerializer):
         model = TourPackage
         fields = [
             "id", "name", "short_description", "digest", "base_price",
-            "requires_permit", "is_active", "is_archived", "created_at",
+            "requires_permit", "requires_tour_guide", "is_active",
+            "is_archived", "created_at",
             "main_image", "image_count", "activity_count",
         ]
         read_only_fields = fields
@@ -130,6 +134,11 @@ class AdminTourPackageSerializer(serializers.ModelSerializer):
     """Full serializer: retrieve / create / update. Includes the whole gallery."""
 
     images = TourPackageImageSerializer(many=True, read_only=True)
+    permit_templates = serializers.PrimaryKeyRelatedField(
+        many=True,
+        queryset=PermitTemplate.objects.all(),
+        required=False,
+    )
     uploaded_images = serializers.ListField(
         child=serializers.ImageField(),
         write_only=True,
@@ -141,10 +150,39 @@ class AdminTourPackageSerializer(serializers.ModelSerializer):
         model = TourPackage
         fields = [
             "id", "name", "short_description", "digest", "description",
-            "base_price", "requires_permit", "is_active", "is_archived",
+            "base_price", "requires_permit", "requires_tour_guide",
+            "permit_templates", "is_active", "is_archived",
             "created_at", "images", "uploaded_images",
         ]
         read_only_fields = ["id", "created_at", "images"]
+
+    def validate(self, attrs):
+        requires_permit = attrs.get(
+            "requires_permit",
+            getattr(self.instance, "requires_permit", False),
+        )
+        permit_templates = attrs.get("permit_templates")
+        if permit_templates is None and self.instance:
+            permit_templates = list(self.instance.permit_templates.all())
+        if (
+            requires_permit
+            and not permit_templates
+        ):
+            raise serializers.ValidationError({
+                "permit_templates": "Select at least one permit template."
+            })
+        return attrs
+
+    def to_internal_value(self, data):
+        if "permit_templates" in data and isinstance(data.get("permit_templates"), str):
+            try:
+                data = data.copy()
+                data["permit_templates"] = json.loads(data["permit_templates"])
+            except json.JSONDecodeError as error:
+                raise serializers.ValidationError({
+                    "permit_templates": "Expected a JSON array of template IDs."
+                }) from error
+        return super().to_internal_value(data)
 
     def _add_images(self, package, files):
         if not files:

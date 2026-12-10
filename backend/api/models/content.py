@@ -62,6 +62,7 @@ class Notification(BaseModel):
         ("booking", "Booking"),
         ("permit", "Permit"),
         ("review", "Review"),
+        ("message", "Message"),
         ("system", "System"),
     ]
 
@@ -85,6 +86,42 @@ class Notification(BaseModel):
 
     def __str__(self):
         return f"{self.user.email} - {self.title}"
+
+
+class BookingMessage(BaseModel):
+    booking = models.ForeignKey(
+        "Booking",
+        on_delete=models.CASCADE,
+        related_name="messages",
+    )
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="sent_booking_messages",
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="received_booking_messages",
+    )
+    reply_to = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="replies",
+    )
+    message = models.TextField()
+    date_options = models.JSONField(default=list, blank=True)
+    selected_date = models.DateField(null=True, blank=True)
+    is_read = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"Message for booking {self.booking_id}"
+
 
 # =====================================================
 # Audit / Change Log

@@ -149,9 +149,71 @@ class TourEvent(BaseModel):
     def is_full(self):
         return self.slots_used >= self.slot_limit
     
+    def clean(self):
+        super().clean()
+
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError({"end_date": "End date must be on or after the start date."})
+
+        if (
+            self.is_active
+            and self.package_id
+            and self.package.requires_tour_guide
+            and not self.assigned_guide_id
+        ):
+            raise ValidationError({
+                "assigned_guide": "This package requires a tour guide before its event can be active."
+            })
+
+        if self.assigned_guide_id and self.assigned_guide.status == "on_leave":
+            raise ValidationError({
+                "assigned_guide": "A tour guide on leave cannot be assigned to an event."
+            })
+
+        if self.assigned_guide_id and self.start_date and self.end_date:
+            conflicts = TourEvent.objects.filter(
+                assigned_guide_id=self.assigned_guide_id,
+                is_archived=False,
+                start_date__lte=self.end_date,
+                end_date__gte=self.start_date,
+            )
+            if self.pk:
+                conflicts = conflicts.exclude(pk=self.pk)
+            if conflicts.exists():
+                raise ValidationError({
+                    "assigned_guide": "This tour guide is already assigned to an event on overlapping dates."
+                })
+
+    @classmethod
+    def refresh_guide_statuses(cls):
+        today = timezone.localdate()
+        active_guide_ids = set(
+            cls.objects.filter(
+                is_active=True,
+                is_archived=False,
+                start_date__lte=today,
+                end_date__gte=today,
+                assigned_guide__isnull=False,
+            ).values_list("assigned_guide_id", flat=True)
+        )
+        guides = User.objects.filter(role="tour_guide").filter(
+            models.Q(status__in=["available", "busy"])
+            | models.Q(status__isnull=True)
+        )
+        updated_count = 0
+        for guide in guides:
+            desired_status = "busy" if guide.pk in active_guide_ids else "available"
+            if guide.status != desired_status:
+                guide.status = desired_status
+                guide.save(update_fields=["status"])
+                updated_count += 1
+        return updated_count
+
     def save(self, *args, **kwargs):
+        self.clean()
         is_update = self.pk is not None
         super().save(*args, **kwargs)  # save the event first
+        self.refresh_guide_statuses()
 
         if is_update:
             # Propagate assigned guide & active itinerary to bookings

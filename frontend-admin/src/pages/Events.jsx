@@ -43,6 +43,32 @@ const getTimeBlock = (date) => {
 
 const getStationName = (es) => es?.station?.name || es?.name || es?.station_name || 'Unnamed Station';
 
+const EventPermits = ({ permits = [] }) => {
+  if (!permits.length) return null;
+  return (
+    <div className="mt-3 space-y-1 border-t border-gray-100 pt-3 dark:border-slate-700">
+      <p className="text-[9px] font-black uppercase tracking-widest text-gray-400">Booking permits</p>
+      {permits.map((permit) => (
+        <div key={permit.id} className="flex items-center justify-between gap-2 text-[10px]">
+          <span className="truncate text-gray-600 dark:text-gray-300">
+            Booking #{permit.booking} · {permit.template_name} · {permit.status}
+          </span>
+          {(permit.signed_pdf_url || permit.generated_pdf_url) && (
+            <a
+              href={permit.signed_pdf_url || permit.generated_pdf_url}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 font-bold text-[var(--accent)] hover:underline"
+            >
+              View
+            </a>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
 const Events = () => {
   const { adminData, deleteItem, updateItem, createItem, loading } = useContext(AdminDataContext);
 
@@ -154,6 +180,7 @@ const Events = () => {
     formData.append('package', editingEvent.package);
     formData.append('slot_limit', editingEvent.slot_limit);
     formData.append('start_date', editingEvent.start_date);
+    formData.append('end_date', editingEvent.end_date || editingEvent.start_date);
     formData.append('is_active', editingEvent.is_active);
 
     if (editingEvent.assigned_guide) formData.append('assigned_guide', editingEvent.assigned_guide);
@@ -169,6 +196,18 @@ const Events = () => {
     } catch (error) {
       console.error("Failed to save event:", error);
     }
+  };
+
+  const guideHasDateConflict = (guideId) => {
+    if (!guideId || !editingEvent.start_date || !(editingEvent.end_date || editingEvent.start_date)) return false;
+    return (adminData.events || []).some((event) =>
+      String(event.assigned_guide) === String(guideId) &&
+      String(event.id) !== String(editingEvent.id) &&
+      event.is_active !== false &&
+      !event.is_archived &&
+      event.start_date <= (editingEvent.end_date || editingEvent.start_date) &&
+      (event.end_date || event.start_date) >= editingEvent.start_date
+    );
   };
 
   if (loading) return <div className="p-8 text-center animate-pulse text-gray-600 dark:text-gray-300">Loading Event Console...</div>;
@@ -203,7 +242,10 @@ const Events = () => {
           </div>
           <motion.button
             whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
-            onClick={() => setEditingEvent({ assigned_guide: "", package: "", slot_limit: 20, is_active: true })}
+            onClick={() => {
+              const today = new Date().toLocaleDateString('en-CA');
+              setEditingEvent({ assigned_guide: "", package: "", slot_limit: 20, start_date: today, end_date: today, is_active: true });
+            }}
             className="bg-[var(--accent,#4f46e5)] hover:bg-[color-mix(in_srgb,var(--accent,#4f46e5)_85%,black)] text-white px-5 py-2.5 rounded-xl flex items-center gap-2 shadow-lg shadow-[color-mix(in_srgb,var(--accent,#4f46e5)_25%,transparent)] dark:shadow-none"
           >
             <Plus size={18} /> Create Event
@@ -425,6 +467,7 @@ const Events = () => {
                       <FileText size={12} /> Itinerary attached
                     </div>
                   )}
+                  <EventPermits permits={event.booking_permits} />
                   <div className="mt-4 pt-4 border-t border-gray-100 dark:border-slate-700 flex justify-between items-center">
                     <div className="flex items-center gap-2">
                       <div className="w-6 h-6 rounded-full bg-[color-mix(in_srgb,var(--accent,#4f46e5)_15%,white)] dark:bg-[color-mix(in_srgb,var(--accent,#4f46e5)_30%,black)] flex items-center justify-center text-[10px] font-bold text-[color-mix(in_srgb,var(--accent,#4f46e5)_75%,black)] dark:text-[color-mix(in_srgb,var(--accent,#4f46e5)_55%,white)]">
@@ -475,6 +518,7 @@ const Events = () => {
                       <span className="flex items-center gap-1"><Flag size={12} /> {stationCount} Stations</span>
                       <span className="flex items-center gap-1"><Users size={12} /> {guide?.username || "No Guide"}</span>
                     </div>
+                    <EventPermits permits={event.booking_permits} />
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 self-end md:self-auto">
@@ -552,6 +596,30 @@ const Events = () => {
                     </div>
                   </div>
 
+                  <div className="grid grid-cols-2 gap-4">
+                    <label className="text-[10px] font-black uppercase text-gray-400 dark:text-gray-500">
+                      Start date
+                      <input
+                        type="date"
+                        required
+                        value={editingEvent.start_date || ""}
+                        onChange={(e) => setEditingEvent({ ...editingEvent, start_date: e.target.value })}
+                        className="mt-1 w-full rounded-2xl bg-gray-50 p-4 text-sm font-bold text-gray-800 dark:bg-slate-700 dark:text-gray-100"
+                      />
+                    </label>
+                    <label className="text-[10px] font-black uppercase text-gray-400 dark:text-gray-500">
+                      End date
+                      <input
+                        type="date"
+                        required
+                        min={editingEvent.start_date || undefined}
+                        value={editingEvent.end_date || ""}
+                        onChange={(e) => setEditingEvent({ ...editingEvent, end_date: e.target.value })}
+                        className="mt-1 w-full rounded-2xl bg-gray-50 p-4 text-sm font-bold text-gray-800 dark:bg-slate-700 dark:text-gray-100"
+                      />
+                    </label>
+                  </div>
+
                   <div>
                     <label className="text-[10px] font-black uppercase text-gray-400 dark:text-gray-500 ml-1">Itinerary File</label>
                     <label className="mt-2 flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-gray-200 dark:border-slate-600 rounded-2xl cursor-pointer bg-gray-50 dark:bg-slate-700">
@@ -571,15 +639,18 @@ const Events = () => {
                       <option value="">Unassigned</option>
                       {adminData.users
                         .filter(u => u.role === 'tour_guide')
-                        .map(u => (
+                        .map(u => {
+                          const conflict = guideHasDateConflict(u.id);
+                          const onLeave = u.status?.toLowerCase() === 'on_leave';
+                          return (
                           <option
                             key={u.id}
                             value={u.id}
-                            disabled={u.status?.toLowerCase() === 'busy' && u.id !== editingEvent.assigned_guide}
+                            disabled={conflict || onLeave}
                           >
-                            {u.username} {u.status?.toLowerCase() === 'busy' ? '(Busy)' : ''}
+                            {u.username} {conflict ? '(Date conflict)' : onLeave ? '(On leave)' : u.status?.toLowerCase() === 'busy' ? '(Busy now)' : ''}
                           </option>
-                        ))
+                        );})
                       }
                     </select>
                   </div>

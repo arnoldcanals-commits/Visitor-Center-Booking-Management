@@ -26,6 +26,7 @@ export default function EventAssignModal({
   qualifications = [],
   permitTypes = [],
   guides = [],
+  allEvents = [],
 }) {
   const { open, booking, validEvents } = eventModal;
   const [creating, setCreating] = useState(false);
@@ -68,6 +69,14 @@ export default function EventAssignModal({
 
   const setField = (field, value) =>
     setNewEvent((current) => ({ ...current, [field]: value }));
+
+  const guideHasDateConflict = (guideId) => allEvents.some((event) =>
+    String(event.assigned_guide) === String(guideId) &&
+    event.is_active !== false &&
+    !event.is_archived &&
+    moment(event.start_date).isSameOrBefore(newEvent.end_date) &&
+    moment(event.end_date || event.start_date).isSameOrAfter(newEvent.start_date)
+  );
 
   const handleAssign = async (event) => {
     setSaving(true);
@@ -272,11 +281,15 @@ export default function EventAssignModal({
                         onChange={(event) => setField("assigned_guide", event.target.value)}
                       >
                         <option value="">Unassigned</option>
-                        {guides.map((guide) => (
-                          <option key={guide.id} value={guide.id} disabled={guide.status?.toLowerCase() === "busy"}>
-                            {guide.username}{guide.status?.toLowerCase() === "busy" ? " · Busy" : ""}
+                        {guides.map((guide) => {
+                          const conflict = newEvent.start_date && newEvent.end_date &&
+                            guideHasDateConflict(guide.id);
+                          const onLeave = guide.status?.toLowerCase() === "on_leave";
+                          return (
+                          <option key={guide.id} value={guide.id} disabled={conflict || onLeave}>
+                            {guide.username}{conflict ? " · Date conflict" : onLeave ? " · On leave" : guide.status?.toLowerCase() === "busy" ? " · Busy now" : ""}
                           </option>
-                        ))}
+                        );})}
                       </select>
                     </label>
                     <label className={labelClass}>

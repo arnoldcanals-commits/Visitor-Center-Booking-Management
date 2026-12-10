@@ -1,4 +1,4 @@
-import { useState, useContext } from "react";
+import { useEffect, useState, useContext } from "react";
 import { NavLink } from "react-router-dom";
 import {
   Home,
@@ -10,11 +10,9 @@ import {
   UserCircle,
   QrCode,
   ChevronDown,
+  MessageSquare,
 } from "lucide-react";
 
-import { StaffDataContext } from "../contexts/StaffDataContext";
-import { TourGuideDataContext } from "../contexts/TourGuideDataContext";
-import { StationContext } from "../contexts/StationStaffDataContext";
 import { AuthContext } from "../contexts/AuthContext";
 
 // ================= LINK DEFINITIONS (grouped into categories) =================
@@ -40,6 +38,8 @@ const STAFF_CATEGORIES = [
       { name: "QR Codes", to: "qrcodes", icon: QrCode },
       { name: "Ratings", to: "ratings", icon: Star },
       { name: "Billing", to: "billing", icon: ClipboardList },
+      { name: "Messages", to: "/staff/messages", icon: MessageSquare },
+      { name: "Attendance QR", to: "/staff/attendance-qr", icon: QrCode },
     ],
   },
 ];
@@ -53,13 +53,17 @@ const GUIDE_CATEGORIES = [
     name: "My Work",
     links: [
       { name: "My Bookings", to: "bookings", icon: Ticket },
-      { name: "My Events", to: "events", icon: Calendar },
+      { name: "My Events", to: "events", icon: Calendar, end: false },
       { name: "Reviews", to: "reviews", icon: Star },
     ],
   },
   {
     name: "Account",
-    links: [{ name: "Profile", to: "profile", icon: UserCircle }],
+    links: [
+      { name: "Profile", to: "profile", icon: UserCircle },
+      { name: "Messages", to: "/messages", icon: MessageSquare },
+      { name: "Attendance QR", to: "/attendance-qr", icon: QrCode },
+    ],
   },
 ];
 
@@ -70,7 +74,11 @@ const STATION_CATEGORIES = [
   },
   {
     name: "Account",
-    links: [{ name: "Profile", to: "profile", icon: UserCircle }],
+    links: [
+      { name: "Profile", to: "profile", icon: UserCircle },
+      { name: "Messages", to: "/messages", icon: MessageSquare },
+      { name: "Attendance QR", to: "/attendance-qr", icon: QrCode },
+    ],
   },
 ];
 
@@ -81,28 +89,61 @@ const DRIVER_CATEGORIES = [
   },
   {
     name: "Account",
-    links: [{ name: "Profile", to: "profile", icon: UserCircle }],
+    links: [
+      { name: "Profile", to: "profile", icon: UserCircle },
+      { name: "Messages", to: "/messages", icon: MessageSquare },
+      { name: "Attendance QR", to: "/attendance-qr", icon: QrCode },
+    ],
+  },
+];
+
+const AFFILIATE_CATEGORIES = [
+  {
+    name: "Overview",
+    links: [{ name: "Dashboard", to: "/affiliate", icon: Home }],
+  },
+  {
+    name: "Reports",
+    links: [
+      { name: "Attendance", to: "/affiliate/attendance", icon: ClipboardList },
+      { name: "Billing reports", to: "/affiliate/reports", icon: Ticket },
+    ],
+  },
+  {
+    name: "Account",
+    links: [
+      { name: "Messages", to: "/affiliate/messages", icon: MessageSquare },
+      { name: "Attendance QR", to: "/affiliate/attendance-qr", icon: QrCode },
+    ],
+  },
+];
+
+const RANGER_CATEGORIES = [
+  {
+    name: "Tools",
+    links: [
+      { name: "Messages", to: "/messages", icon: MessageSquare },
+      { name: "Attendance QR", to: "/attendance-qr", icon: QrCode },
+    ],
   },
 ];
 // ===================================================
 // SIDEBAR
 // ===================================================
 export default function Sidebar({ children, sidebarExpanded }) {
-  // Contexts
-  const staffCtx = useContext(StaffDataContext);
-  const guideCtx = useContext(TourGuideDataContext);
-  const stationCtx = useContext(StationContext);
   const { user } = useContext(AuthContext);
 
-  const isStaff = !!staffCtx?.staffData;
-  const isGuide = !!guideCtx?.guideData;
-  const isStationStaff = !!stationCtx?.stationData;
-  // Driver is decided by role (not by a data context) so it works no matter where
-  // DriverDataProvider is mounted, and is checked first so it can't be shadowed.
   const isDriver = user?.role === "driver";
+  const isAffiliate = user?.role === "affiliate";
+  const isRanger = user?.role === "ranger";
+  const isStaff = user?.role === "staff" || user?.role === "admin";
+  const isStationStaff = user?.role === "station_staff";
+  const isGuide = user?.role === "tour_guide";
 
   let categories = GUIDE_CATEGORIES;
-  if (isDriver) categories = DRIVER_CATEGORIES;
+  if (isAffiliate) categories = AFFILIATE_CATEGORIES;
+  else if (isRanger) categories = RANGER_CATEGORIES;
+  else if (isDriver) categories = DRIVER_CATEGORIES;
   else if (isStaff) categories = STAFF_CATEGORIES;
   else if (isStationStaff) categories = STATION_CATEGORIES;
   else if (isGuide) categories = GUIDE_CATEGORIES;
@@ -110,12 +151,19 @@ export default function Sidebar({ children, sidebarExpanded }) {
   // user comes from AuthContext (decoded JWT + merged profile fields)
   const userName =
     user?.username || user?.first_name || user?.name || user?.email ||
-    (isDriver ? "Driver" : isStaff ? "Staff" : isStationStaff ? "Station Staff" : isGuide ? "Tour Guide" : "User");
+    (isAffiliate ? "Affiliate" : isRanger ? "Ranger" : isDriver ? "Driver" : isStaff ? "Staff" : isStationStaff ? "Station Staff" : isGuide ? "Tour Guide" : "User");
 
   // Track expanded/collapsed state per category, default all open
   const [expanded, setExpanded] = useState(() =>
     Object.fromEntries(categories.map((c) => [c.name, true]))
   );
+
+  useEffect(() => {
+    setExpanded((current) => ({
+      ...Object.fromEntries(categories.map((category) => [category.name, true])),
+      ...current,
+    }));
+  }, [categories]);
 
   const toggleCategory = (name) => {
     setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
@@ -145,7 +193,7 @@ export default function Sidebar({ children, sidebarExpanded }) {
         </div>
 
         {/* Categories */}
-        <nav className="flex-1 p-2 mt-2 space-y-1 overflow-y-auto h-[calc(100%-64px)]">
+        <nav className="sidebar-scrollbar flex-1 p-2 mt-2 space-y-1 overflow-y-auto h-[calc(100%-64px)]">
           {categories.map((category) => {
             const isOpen = expanded[category.name];
             return (
@@ -177,12 +225,15 @@ export default function Sidebar({ children, sidebarExpanded }) {
                 >
                   <div className="overflow-hidden">
                     <div className="space-y-1 py-1">
-                      {category.links.map((link) => {
+                      {category.links.filter((link) => (
+                        user?.role !== "admin" || link.to !== "/staff/attendance-qr"
+                      )).map((link) => {
                         const Icon = link.icon;
                         return (
                           <NavLink
                             key={link.to + link.name}
                             to={link.to}
+                            end={link.end !== false}
                             className={({ isActive }) =>
                               `flex items-center gap-3 p-2 rounded-md transition-all duration-200 ${
                                 isActive
@@ -222,6 +273,13 @@ export default function Sidebar({ children, sidebarExpanded }) {
         }
         .animate-fadeIn {
           animation: fadeIn 0.2s ease-out forwards;
+        }
+        .sidebar-scrollbar {
+          scrollbar-width: none;
+          -ms-overflow-style: none;
+        }
+        .sidebar-scrollbar::-webkit-scrollbar {
+          display: none;
         }
       `}</style>
     </div>

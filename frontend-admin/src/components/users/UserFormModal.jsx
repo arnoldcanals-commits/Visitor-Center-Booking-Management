@@ -10,6 +10,7 @@ const buildInitialForm = (user) => ({
   password: "",
   phone_number: user?.phone_number ?? "",
   role: user?.role ?? "tourist",
+  affiliate: user?.affiliate ?? "",
   status: user?.status ?? "",
   is_email_verified: !!user?.is_email_verified,
   darkMode: !!user?.darkMode,
@@ -47,6 +48,7 @@ const formatApiError = (err) => {
 export default function UserFormModal({
   user = null,
   roles,
+  affiliates = [],
   statusOptions,
   formatRole,
   roleLocked = false,
@@ -95,6 +97,7 @@ export default function UserFormModal({
       last_name: form.last_name,
       phone_number: form.phone_number || null,
       role: form.role,
+      affiliate: form.role === "tourist" ? null : form.affiliate ? Number(form.affiliate) : null,
       status: form.status || null,
       is_email_verified: form.is_email_verified,
       darkMode: form.darkMode,
@@ -104,10 +107,10 @@ export default function UserFormModal({
 
     let payload = fields;
     if (pictureFile) {
-      // ImageField needs multipart. null fields are omitted (can't be sent in FormData).
+      // ImageField needs multipart; nullable fields use empty values to clear them.
       payload = new FormData();
       Object.entries(fields).forEach(([k, v]) => {
-        if (v !== null && v !== undefined) payload.append(k, v);
+        payload.append(k, v === null || v === undefined ? "" : v);
       });
       payload.append("profile_picture", pictureFile);
     }
@@ -245,6 +248,29 @@ export default function UserFormModal({
             </span>
           )}
         </label>
+
+        {form.role !== "tourist" && form.role !== "admin" && (
+          <label className="block mb-3">
+            <span className={labelText}>Affiliate (optional)</span>
+            <select
+              className={inputClass}
+              value={form.affiliate}
+              onChange={set("affiliate")}
+            >
+              <option value="">No affiliate</option>
+              {affiliates.filter((affiliate) => affiliate.is_active || String(affiliate.id) === String(form.affiliate)).map((affiliate) => (
+                <option key={affiliate.id} value={affiliate.id}>
+                  {affiliate.name}
+                </option>
+              ))}
+            </select>
+            {form.role === "affiliate" && (
+              <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                Leave blank to create an affiliate record for this account.
+              </span>
+            )}
+          </label>
+        )}
 
         {/* Appearance */}
         <div className="flex items-center justify-between gap-4 mb-4">

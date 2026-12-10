@@ -15,6 +15,7 @@ export const StationProvider = ({ children }) => {
   const { authTokens, user } = useContext(AuthContext);
 
   const [station, setStation] = useState(null);
+  const [affiliateAssignments, setAffiliateAssignments] = useState([]);
   const [stationData, setStationData] = useState({ dashboard: [] });
   const [loading, setLoading] = useState(true);
 
@@ -26,6 +27,7 @@ export const StationProvider = ({ children }) => {
   // ------------------------------
   const resetState = () => {
     setStation(null);
+    setAffiliateAssignments([]);
     setStationData({ dashboard: [] });
     setLoading(false);
   };
@@ -39,30 +41,31 @@ export const StationProvider = ({ children }) => {
       return;
     }
 
+    setLoading(true);
     try {
-      setLoading(true);
+      const assignmentsResponse = await api.get("api/station/affiliate-assignments/");
+      setAffiliateAssignments(assignmentsResponse.data || []);
+    } catch (err) {
+      console.error("Failed to load attendance assignments:", err);
+      setAffiliateAssignments([]);
+    }
 
+    try {
       const stationRes = await api.get("api/station/me/");
       const stationObj = stationRes.data ?? null;
-
-      if (!stationObj) {
-        resetState();
-        return;
-      }
-
       setStation(stationObj);
-
-      const dashboardRes = await api.get("api/station/dashboard/");
-      setStationData({ dashboard: dashboardRes.data });
-
-    } catch (err) {
-      console.error("Failed to load station data:", err);
-
-      // If backend blocks access (403), wipe state
-      if (err.response?.status === 403) {
-        resetState();
+      if (stationObj) {
+        const dashboardRes = await api.get("api/station/dashboard/");
+        setStationData({ dashboard: dashboardRes.data });
+      } else {
+        setStationData({ dashboard: [] });
       }
-
+    } catch (err) {
+      if (err.response?.status !== 403) {
+        console.error("Failed to load station data:", err);
+      }
+      setStation(null);
+      setStationData({ dashboard: [] });
     } finally {
       setLoading(false);
     }
@@ -110,6 +113,30 @@ export const StationProvider = ({ children }) => {
         typeof longitude === "number"
           ? Number(longitude).toFixed(8)
           : null,
+    };
+
+    const scanEmployeeAttendance = async ({ code, assignment, action }) => {
+      if (submittingRef.current) return;
+      submittingRef.current = true;
+      try {
+        const response = await api.post("api/station/employee-attendance/scan/", {
+          code,
+          assignment,
+          action,
+        });
+        return response.data;
+      } catch (err) {
+        console.error("Employee attendance scan failed:", err);
+        const data = err.response?.data;
+        const firstFieldError = data && Object.values(data).find((value) => Array.isArray(value));
+        throw new Error(
+          data?.detail ||
+          firstFieldError?.[0] ||
+          "Employee attendance scan failed."
+        );
+      } finally {
+        submittingRef.current = false;
+      }
     };
 
     try {
@@ -194,7 +221,7 @@ export const StationProvider = ({ children }) => {
   };
 
   const canScan =
-    Boolean(station) &&
+    (Boolean(station) || affiliateAssignments.length > 0) &&
     user?.role === "station_staff" &&
     !loading;
 
@@ -202,9 +229,11 @@ export const StationProvider = ({ children }) => {
     <StationContext.Provider
       value={{
         station,
+        affiliateAssignments,
         stationData,
         reload: loadStationAndData,
         scanQR,
+        scanEmployeeAttendance,
         submitChecks,
         loading,
         canScan,

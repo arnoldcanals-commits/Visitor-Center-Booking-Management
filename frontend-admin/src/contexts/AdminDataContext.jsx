@@ -174,6 +174,11 @@ export const AdminDataProvider = ({ children }) => {
       return true;
     } catch (error) {
       console.error(`Failed to update ${model}:`, error);
+      const responseData = error.response?.data;
+      const detail = responseData?.detail ||
+        Object.values(responseData || {}).flat().join(" ") ||
+        `Failed to update ${model}.`;
+      showGlobalMessage(detail, "warning", error);
       return false;
     }
   };

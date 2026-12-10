@@ -27,6 +27,7 @@ class Booking(BaseModel):
     check_out = models.DateTimeField(null=True, blank=True) 
     booking_date = models.DateTimeField(auto_now_add=True) 
     payment_method = models.CharField(max_length=100, blank=True)
+    guest_replies_enabled = models.BooleanField(default=False)
     status = models.CharField( max_length=20, choices=STATUS_CHOICES, default="pending" ) 
     assigned_guide = models.ForeignKey( settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="assigned_bookings", limit_choices_to={"role": "tour_guide"}, editable=False) 
     requested_cancellation=models.BooleanField(default=False)
@@ -105,19 +106,6 @@ class Booking(BaseModel):
             elif self.status == "pending":
                 self.status = "rejected"
 
-    def update_guide_status(self):
-        if not self.assigned_guide:
-            return
-
-        guide = self.assigned_guide
-
-        if self.status in ("approved", "active"):
-            guide.status = "busy"
-        elif self.status in ("completed", "cancelled", "rejected"):
-            guide.status = "available"
-
-        guide.save(update_fields=["status"])
-
     def save(self, *args, **kwargs):
         if self.event:
             self.assigned_guide = self.event.assigned_guide
@@ -127,21 +115,29 @@ class Booking(BaseModel):
             self.assigned_guide = None
             self.itinerary = None
 
-        previous_status = None
-
-        if self.pk:
-            previous_status = (
-                Booking.objects
-                .filter(pk=self.pk)
-                .values_list("status", flat=True)
-                .first()
-            )
-
         self.auto_update_status()
+        if self.status in ("approved", "active"):
+            self.validate_approval_requirements()
         super().save(*args, **kwargs)
 
-        if previous_status != self.status:
-            self.update_guide_status()
+    def validate_approval_requirements(self):
+        if self.package and self.package.requires_tour_guide and (
+            not self.event or not self.event.assigned_guide_id
+        ):
+            raise ValidationError(
+                "Assign a tour guide to this booking's event before approving or activating it."
+            )
+
+        permit_required = bool(
+            (self.package and self.package.requires_permit)
+            or (self.event and self.event.requires_permit)
+        )
+        if permit_required:
+            PermitRequest = apps.get_model("permit", "Permit")
+            if not self.pk or not PermitRequest.objects.filter(booking_id=self.pk).exists():
+                raise ValidationError(
+                    "A permit request is required before approving or activating this booking."
+                )
 
 
 

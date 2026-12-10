@@ -13,8 +13,10 @@ import { Html5Qrcode } from "html5-qrcode";
 export default function StationDashboard() {
   const { 
     station, 
+    affiliateAssignments,
     stationData, 
     scanQR, 
+    scanEmployeeAttendance,
     submitChecks, 
     loading, 
     canScan,
@@ -31,6 +33,9 @@ export default function StationDashboard() {
   const [checkModalOpen, setCheckModalOpen] = useState(false);
   const [currentCheck, setCurrentCheck] = useState(null);
   const [readOnly, setReadOnly] = useState(false);
+  const [scanMode, setScanMode] = useState("event");
+  const [attendanceAction, setAttendanceAction] = useState("in");
+  const [assignmentId, setAssignmentId] = useState("");
 
   const [selectedGuests, setSelectedGuests] = useState([]);
   const [selectedGuide, setSelectedGuide] = useState(null);
@@ -60,21 +65,36 @@ export default function StationDashboard() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    if (!assignmentId && affiliateAssignments?.length) {
+      setAssignmentId(String(affiliateAssignments[0].id));
+    }
+    if (!station && affiliateAssignments?.length && scanMode === "event") {
+      setScanMode("attendance");
+    }
+  }, [affiliateAssignments, assignmentId, scanMode, station]);
+
   // -------------------------
   // Fixed Camera Logic
   // -------------------------
   const startCamera = async () => {
     if (!canScan) return;
     
-    // 1. Force GPS check BEFORE opening camera
-    setScanning(true);
-    try {
-      await getCoordinates();
-    } catch (e) {
-      setToast({ type: "error", message: "Error: Location is mandatory to start." });
-      setScannerOpen(false);
-      setScanning(false);
-      return;
+    if (scanMode === "event") {
+      if (!station) {
+        setToast({ type: "error", message: "No station is assigned for event scans." });
+        setScannerOpen(false);
+        return;
+      }
+      setScanning(true);
+      try {
+        await getCoordinates();
+      } catch (e) {
+        setToast({ type: "error", message: "Error: Location is mandatory to start." });
+        setScannerOpen(false);
+        setScanning(false);
+        return;
+      }
     }
 
     // 2. Clear existing instance
@@ -125,7 +145,7 @@ export default function StationDashboard() {
     if (scannerOpen) startCamera();
     else stopCamera();
     return () => { if (qrRef.current) stopCamera(); };
-  }, [scannerOpen]);
+  }, [scannerOpen, scanMode, station, assignmentId, attendanceAction]);
 
   // -------------------------
   // Handle QR scan
@@ -133,6 +153,21 @@ export default function StationDashboard() {
   const handleScan = async (code) => {
     setScanning(true);
     try {
+      if (scanMode === "attendance") {
+        if (!assignmentId) throw new Error("Select an attendance assignment first.");
+        const result = await scanEmployeeAttendance({
+          code,
+          assignment: Number(assignmentId),
+          action: attendanceAction,
+        });
+        setScannerOpen(false);
+        setToast({
+          type: "success",
+          message: `${result.employee_name} checked ${attendanceAction === "in" ? "in" : "out"}.`,
+        });
+        return;
+      }
+
       // Use the cached coords or fetch fresh ones quickly
       const coords = lastCoords.current || await getCoordinates();
       
@@ -155,7 +190,7 @@ export default function StationDashboard() {
           qrRef.current.resume();
       }
       const msg = err?.response?.data?.detail || "Invalid QR or Location Error";
-      setToast({ type: "error", message: msg });
+      setToast({ type: "error", message: err?.message || msg });
     } finally {
       setScanning(false); 
     }
@@ -240,21 +275,83 @@ export default function StationDashboard() {
         <div className="bg-white border-gray-900 rounded-2xl p-5 shadow-sm flex items-center justify-between dark:bg-gray-900 text-black dark:text-white dark:border-gray-800">
           <div>
             <p className="text-[10px] uppercase text-[var(--accent)] font-bold">Station</p>
-            <h1 className="text-xl font-black">{station?.name}</h1>
+            <h1 className="text-xl font-black">{station?.name || "Attendance scanner"}</h1>
           </div>
           <FiCheckCircle className="text-[var(--accent)]" size={24}/>
         </div>
+
+        <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white p-2 dark:bg-gray-900">
+          <button
+            type="button"
+            onClick={() => setScanMode("event")}
+            disabled={!station}
+            className={`rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-40 ${
+              scanMode === "event" ? "bg-[var(--accent)] text-white" : "text-gray-600 dark:text-gray-300"
+            }`}
+          >
+            Event guests
+          </button>
+          <button
+            type="button"
+            onClick={() => setScanMode("attendance")}
+            disabled={!affiliateAssignments?.length}
+            className={`rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-40 ${
+              scanMode === "attendance" ? "bg-[var(--accent)] text-white" : "text-gray-600 dark:text-gray-300"
+            }`}
+          >
+            Employee attendance
+          </button>
+        </div>
+
+        {scanMode === "attendance" && (
+          <div className="grid grid-cols-1 gap-3 rounded-2xl bg-white p-4 dark:bg-gray-900">
+            <label className="text-sm font-bold text-gray-700 dark:text-gray-200">
+              Assignment
+              <select
+                className="mt-1 w-full rounded-lg border border-gray-300 bg-white p-2 text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+                value={assignmentId}
+                onChange={(event) => setAssignmentId(event.target.value)}
+              >
+                {affiliateAssignments.map((assignment) => (
+                  <option key={assignment.id} value={assignment.id}>
+                    {assignment.name} — {assignment.affiliate_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {["in", "out"].map((action) => (
+                <button
+                  type="button"
+                  key={action}
+                  onClick={() => setAttendanceAction(action)}
+                  className={`rounded-lg py-2 text-sm font-bold capitalize ${
+                    attendanceAction === action
+                      ? "bg-emerald-600 text-white"
+                      : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200"
+                  }`}
+                >
+                  {action}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Action Buttons */}
         <div className="grid grid-cols-4 gap-3">
           <button
             onClick={() => setScannerOpen(true)}
+            disabled={
+              (scanMode === "attendance" && (!assignmentId || !affiliateAssignments?.length)) ||
+              (scanMode === "event" && !station)
+            }
             className="col-span-3 bg-[var(--accent)] text-white font-bold py-4 rounded-2xl shadow-md flex items-center justify-center gap-2"
           >
             <FiCamera size={22}  /> Start QR Scan
           </button>
           <button
-            onClick={() => { getCoordinates().catch(()=>{}); fileInputRef.current.click(); }}
+            onClick={() => { if (scanMode === "event") getCoordinates().catch(()=>{}); fileInputRef.current.click(); }}
             className="col-span-1 border-2 border-gray-200 bg-white rounded-2xl flex items-center justify-center dark:bg-gray-900 dark:border-gray-800"
           >
             <FiUpload className="text-[var(--accent)]" size={22} />

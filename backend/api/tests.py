@@ -14,9 +14,14 @@ from api.models import (
     Activity,
     Article,
     AuditLog,
+    AffiliateAssignment,
+    AffiliateMessage,
     Booking,
     BookingGuest,
+    EmployeeAttendance,
+    EmployeeQRCode,
     Guest,
+    Notification,
     Report,
     TourEvent,
     TourPackage,
@@ -24,7 +29,8 @@ from api.models import (
     User,
 )
 from api.tasks import reject_pending_bookings_after_start
-from billing.models import Bill
+from billing.models import Affiliate, Bill
+from permit.models import Permit as BookingPermit, PermitTemplate
 
 
 class EmailNormalizationTests(TestCase):
@@ -52,6 +58,18 @@ class EmailNormalizationTests(TestCase):
 
         self.assertFalse(serializer.is_valid())
         self.assertIn("email", serializer.errors)
+
+    def test_public_registration_cannot_create_an_employee_role(self):
+        serializer = RegisterSerializer(data={
+            "username": "untrusted-affiliate",
+            "email": "untrusted-affiliate@example.com",
+            "password": "another-strong-Test-92!",
+            "password2": "another-strong-Test-92!",
+            "role": "affiliate",
+        })
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("role", serializer.errors)
 
 
 class PublicArticleTests(TestCase):
@@ -107,6 +125,255 @@ class PublicArticleTests(TestCase):
 
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data["content"], content)
+
+
+class BookingRequirementsAndMessagesTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="workflow-visitor@example.com",
+            username="workflow-visitor",
+            password="test-password",
+        )
+        self.admin = User.objects.create_user(
+            email="workflow-admin@example.com",
+            username="workflow-admin",
+            password="test-password",
+            role="admin",
+            is_staff=True,
+        )
+        self.package = TourPackage.objects.create(
+            name="Workflow package",
+            digest="A workflow test",
+            description="A package for booking workflow tests",
+            base_price="100.00",
+        )
+        self.guest = Guest.objects.create(
+            owner=self.user,
+            full_name="Workflow Guest",
+            age=30,
+            gender="other",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def booking_payload(self, start_days=5, end_days=6):
+        check_in = timezone.now() + timedelta(days=start_days)
+        return {
+            "package": self.package.id,
+            "check_in": check_in,
+            "check_out": timezone.now() + timedelta(days=end_days),
+            "guests": [{"guest": self.guest.id}],
+        }
+
+    def create_booking(self, start_days=5, end_days=6):
+        return self.client.post(
+            reverse("booking-create"),
+            self.booking_payload(start_days, end_days),
+            format="json",
+        )
+
+    def test_booking_creates_a_linked_permit_request_for_each_selected_template(self):
+        self.package.requires_permit = True
+        self.package.save(update_fields=["requires_permit"])
+        templates = [
+            PermitTemplate.objects.create(
+                name=f"Template {index}",
+                file=f"permit_templates/test-{index}.docx",
+            )
+            for index in (1, 2)
+        ]
+        self.package.permit_templates.set(templates)
+
+        response = self.create_booking()
+
+        self.assertEqual(response.status_code, 201, response.data)
+        permits = BookingPermit.objects.filter(booking_id=response.data["id"])
+        self.assertEqual(permits.count(), 2)
+        self.assertEqual(
+            set(permits.values_list("template_id", flat=True)),
+            {template.id for template in templates},
+        )
+        self.assertEqual(
+            set(permits.first().guests.values_list("id", flat=True)),
+            {self.guest.id},
+        )
+
+    def test_overlapping_active_guest_booking_is_rejected_but_non_overlapping_is_allowed(self):
+        self.assertEqual(self.create_booking(5, 6).status_code, 201)
+
+        overlapping = self.create_booking(5, 7)
+        non_overlapping = self.create_booking(8, 9)
+
+        self.assertEqual(overlapping.status_code, 400)
+        self.assertIn("already has", str(overlapping.data))
+        self.assertEqual(non_overlapping.status_code, 201, non_overlapping.data)
+
+    def test_admin_cannot_approve_permit_required_booking_without_a_request(self):
+        booking_response = self.create_booking()
+        self.assertEqual(booking_response.status_code, 201, booking_response.data)
+        self.package.requires_permit = True
+        self.package.save(update_fields=["requires_permit"])
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.patch(
+            reverse("admin-booking-detail", kwargs={"pk": booking_response.data["id"]}),
+            {"status": "approved"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("permit request is required", str(response.data).lower())
+
+    def test_admin_cannot_approve_tour_guide_package_without_assigned_guide(self):
+        booking_response = self.create_booking()
+        self.assertEqual(booking_response.status_code, 201, booking_response.data)
+        self.package.requires_tour_guide = True
+        self.package.save(update_fields=["requires_tour_guide"])
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.patch(
+            reverse("admin-booking-detail", kwargs={"pk": booking_response.data["id"]}),
+            {"status": "approved"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("tour guide", str(response.data).lower())
+
+    def test_admin_can_offer_dates_and_visitor_can_select_one(self):
+        booking_response = self.create_booking()
+        self.assertEqual(booking_response.status_code, 201, booking_response.data)
+        booking_id = booking_response.data["id"]
+        self.client.force_authenticate(user=self.admin)
+
+        proposal = self.client.post(
+            reverse("booking-messages"),
+            {
+                "booking": booking_id,
+                "message": "These dates are unavailable. Please choose another date.",
+                "date_options": ["2030-04-10", "2030-04-11"],
+            },
+            format="json",
+        )
+        self.assertEqual(proposal.status_code, 201, proposal.data)
+        self.assertFalse(proposal.data["guest_replies_enabled"])
+
+        self.client.force_authenticate(user=self.user)
+        setting_url = reverse(
+            "booking-message-reply-settings",
+            kwargs={"booking_id": booking_id},
+        )
+        unauthorized_setting_change = self.client.patch(
+            setting_url,
+            {"guest_replies_enabled": True},
+            format="json",
+        )
+        self.assertEqual(unauthorized_setting_change.status_code, 403)
+
+        blocked_reply = self.client.post(
+            reverse("booking-messages"),
+            {
+                "booking": booking_id,
+                "reply_to": proposal.data["id"],
+                "message": "I choose this date.",
+            },
+            format="json",
+        )
+        self.assertEqual(blocked_reply.status_code, 400)
+        self.assertIn("cannot reply", str(blocked_reply.data).lower())
+
+        self.client.force_authenticate(user=self.admin)
+        setting_change = self.client.patch(
+            setting_url,
+            {"guest_replies_enabled": True},
+            format="json",
+        )
+        self.assertEqual(setting_change.status_code, 200, setting_change.data)
+
+        self.client.force_authenticate(user=self.user)
+        reply = self.client.post(
+            reverse("booking-messages"),
+            {
+                "booking": booking_id,
+                "reply_to": proposal.data["id"],
+                "selected_date": "2030-04-11",
+                "message": "I choose this date.",
+            },
+            format="json",
+        )
+
+        self.assertEqual(reply.status_code, 201, reply.data)
+        self.assertEqual(reply.data["selected_date"], "2030-04-11")
+        notification = Notification.objects.get(
+            user=self.admin,
+            notification_type="message",
+            related_booking_id=booking_id,
+        )
+        self.assertEqual(notification.title, "New client reply")
+
+    def test_tour_guide_cannot_be_assigned_to_overlapping_event_dates(self):
+        guide = User.objects.create_user(
+            email="workflow-guide@example.com",
+            username="workflow-guide",
+            password="test-password",
+            role="tour_guide",
+            status="available",
+        )
+        start = (timezone.localdate() + timedelta(days=10)).isoformat()
+        end = (timezone.localdate() + timedelta(days=12)).isoformat()
+        self.client.force_authenticate(user=self.admin)
+
+        first = self.client.post(
+            reverse("admin-events"),
+            {
+                "package": self.package.id,
+                "start_date": start,
+                "end_date": end,
+                "assigned_guide": guide.id,
+                "is_active": False,
+            },
+            format="json",
+        )
+        conflicting = self.client.post(
+            reverse("admin-events"),
+            {
+                "package": self.package.id,
+                "start_date": end,
+                "end_date": (timezone.localdate() + timedelta(days=13)).isoformat(),
+                "assigned_guide": guide.id,
+                "is_active": False,
+            },
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(conflicting.status_code, 400)
+        self.assertIn("overlapping dates", str(conflicting.data).lower())
+
+    def test_guide_status_tracks_active_event_dates(self):
+        guide = User.objects.create_user(
+            email="active-event-guide@example.com",
+            username="active-event-guide",
+            password="test-password",
+            role="tour_guide",
+            status="available",
+        )
+        today = timezone.localdate()
+        event = TourEvent.objects.create(
+            package=self.package,
+            start_date=today,
+            end_date=today,
+            assigned_guide=guide,
+        )
+        guide.refresh_from_db()
+        self.assertEqual(guide.status, "busy")
+
+        event.start_date = today - timedelta(days=2)
+        event.end_date = today - timedelta(days=1)
+        event.save()
+
+        guide.refresh_from_db()
+        self.assertEqual(guide.status, "available")
 
 
 class BookingGuestActivityAssignmentTests(TestCase):
@@ -560,3 +827,266 @@ class BookingExpiryTaskTests(TestCase):
         self.assertEqual(reject_pending_bookings_after_start(), 0)
         booking.refresh_from_db()
         self.assertEqual(booking.status, "pending")
+
+
+class AffiliateAttendanceAndMessagingTests(TestCase):
+    def setUp(self):
+        self.affiliate = Affiliate.objects.create(name="North Affiliate")
+        self.other_affiliate = Affiliate.objects.create(name="South Affiliate")
+        self.admin = User.objects.create_user(
+            email="affiliate-admin@example.com",
+            username="affiliate-admin",
+            password="test-password",
+            role="admin",
+            is_staff=True,
+        )
+        self.affiliate_user = User.objects.create_user(
+            email="affiliate-login@example.com",
+            username="affiliate-login",
+            password="test-password",
+            role="affiliate",
+            affiliate=self.affiliate,
+        )
+        self.station_staff = User.objects.create_user(
+            email="affiliate-station@example.com",
+            username="affiliate-station",
+            password="test-password",
+            role="station_staff",
+            affiliate=self.affiliate,
+        )
+        self.employee = User.objects.create_user(
+            email="affiliate-employee@example.com",
+            username="affiliate-employee",
+            password="test-password",
+            role="staff",
+            affiliate=self.affiliate,
+        )
+        self.unassigned_employee = User.objects.create_user(
+            email="affiliate-unassigned@example.com",
+            username="affiliate-unassigned",
+            password="test-password",
+            role="driver",
+            affiliate=self.affiliate,
+        )
+        self.other_employee = User.objects.create_user(
+            email="other-affiliate-employee@example.com",
+            username="other-affiliate-employee",
+            password="test-password",
+            role="staff",
+            affiliate=self.other_affiliate,
+        )
+        self.assignment = AffiliateAssignment.objects.create(
+            affiliate=self.affiliate,
+            name="North team",
+        )
+        self.assignment.employees.add(self.employee)
+        self.assignment.station_staff.add(self.station_staff)
+        self.employee_qr = EmployeeQRCode.objects.create(employee=self.employee)
+        self.unassigned_qr = EmployeeQRCode.objects.create(employee=self.unassigned_employee)
+        self.other_qr = EmployeeQRCode.objects.create(employee=self.other_employee)
+        self.client = APIClient()
+
+    def test_affiliate_can_login_via_staff_token_endpoint(self):
+        response = self.client.post(
+            reverse("staff-token"),
+            {"email": self.affiliate_user.email, "password": "test-password"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["role"], "affiliate")
+
+    def test_admin_can_create_only_affiliate_scoped_assignments(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post(
+            reverse("admin-affiliate-assignments"),
+            {
+                "name": "Weekend staff",
+                "affiliate": self.affiliate.id,
+                "employees": [self.employee.id],
+                "station_staff": [self.station_staff.id],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        assignment = AffiliateAssignment.objects.get(pk=response.data["id"])
+        self.assertEqual(list(assignment.employees.values_list("id", flat=True)), [self.employee.id])
+
+        invalid = self.client.post(
+            reverse("admin-affiliate-assignments"),
+            {
+                "name": "Invalid team",
+                "affiliate": self.affiliate.id,
+                "employees": [self.other_employee.id],
+                "station_staff": [self.station_staff.id],
+            },
+            format="json",
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("employees", invalid.data)
+
+    def test_admin_can_create_unaffiliated_users_and_affiliate_accounts_create_records(self):
+        self.client.force_authenticate(user=self.admin)
+        unaffiliated_staff = self.client.post(
+            reverse("admin-user-list"),
+            {
+                "username": "independent-staff",
+                "email": "independent-staff@example.com",
+                "password": "Affi!2026StrongPassword#",
+                "role": "staff",
+                "affiliate": None,
+            },
+            format="json",
+        )
+        self.assertEqual(unaffiliated_staff.status_code, 201, unaffiliated_staff.data)
+        self.assertIsNone(unaffiliated_staff.data["affiliate"])
+
+        affiliate_account = self.client.post(
+            reverse("admin-user-list"),
+            {
+                "username": "new-affiliate-login",
+                "first_name": "New",
+                "last_name": "Partner",
+                "email": "new-affiliate-login@example.com",
+                "password": "Affi!2026StrongPassword#",
+                "role": "affiliate",
+                "affiliate": None,
+            },
+            format="json",
+        )
+        self.assertEqual(affiliate_account.status_code, 201, affiliate_account.data)
+        created_account = User.objects.get(pk=affiliate_account.data["id"])
+        self.assertEqual(created_account.affiliate.name, "New Partner")
+        self.assertEqual(created_account.affiliate.email, created_account.email)
+
+    def test_employee_qr_is_available_to_employee_roles_only(self):
+        self.client.force_authenticate(user=self.employee)
+        response = self.client.get(reverse("employee-attendance-qr"))
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data["qr_data_uri"].startswith("data:image/svg+xml;base64,"))
+
+        self.client.force_authenticate(user=self.admin)
+        forbidden = self.client.get(reverse("employee-attendance-qr"))
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_station_staff_can_check_in_and_out_only_assigned_employees(self):
+        self.client.force_authenticate(user=self.station_staff)
+
+        check_in = self.client.post(
+            reverse("station-employee-attendance-scan"),
+            {
+                "assignment": self.assignment.id,
+                "code": self.employee_qr.code,
+                "action": "in",
+            },
+            format="json",
+        )
+        self.assertEqual(check_in.status_code, 200, check_in.data)
+        self.assertIsNone(check_in.data["checked_out_at"])
+
+        duplicate_check_in = self.client.post(
+            reverse("station-employee-attendance-scan"),
+            {
+                "assignment": self.assignment.id,
+                "code": self.employee_qr.code,
+                "action": "in",
+            },
+            format="json",
+        )
+        self.assertEqual(duplicate_check_in.status_code, 400)
+
+        unassigned = self.client.post(
+            reverse("station-employee-attendance-scan"),
+            {
+                "assignment": self.assignment.id,
+                "code": self.unassigned_qr.code,
+                "action": "in",
+            },
+            format="json",
+        )
+        self.assertEqual(unassigned.status_code, 403)
+
+        other_affiliate = self.client.post(
+            reverse("station-employee-attendance-scan"),
+            {
+                "assignment": self.assignment.id,
+                "code": self.other_qr.code,
+                "action": "in",
+            },
+            format="json",
+        )
+        self.assertEqual(other_affiliate.status_code, 400)
+
+        check_out = self.client.post(
+            reverse("station-employee-attendance-scan"),
+            {
+                "assignment": self.assignment.id,
+                "code": self.employee_qr.code,
+                "action": "out",
+            },
+            format="json",
+        )
+        self.assertEqual(check_out.status_code, 200, check_out.data)
+        self.assertIsNotNone(check_out.data["checked_out_at"])
+        self.assertEqual(EmployeeAttendance.objects.count(), 1)
+
+    def test_attendance_is_affiliate_scoped_and_hidden_from_admin(self):
+        record = EmployeeAttendance.objects.create(
+            assignment=self.assignment,
+            employee=self.employee,
+            checked_in_by=self.station_staff,
+        )
+        self.client.force_authenticate(user=self.affiliate_user)
+        response = self.client.get(reverse("affiliate-attendance"))
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([row["id"] for row in response.data], [record.id])
+
+        self.client.force_authenticate(user=self.admin)
+        forbidden = self.client.get(reverse("affiliate-attendance"))
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_affiliate_cannot_access_broad_staff_or_billing_data(self):
+        self.client.force_authenticate(user=self.affiliate_user)
+        staff_data = self.client.get(reverse("staff-all-data"))
+        bill_items = self.client.get("/api/bill-items/")
+
+        self.assertEqual(staff_data.status_code, 403)
+        self.assertEqual(bill_items.status_code, 403)
+
+    def test_messages_are_limited_to_affiliate_contacts_and_notify_recipients(self):
+        self.client.force_authenticate(user=self.affiliate_user)
+        response = self.client.post(
+            reverse("affiliate-messages"),
+            {"recipient": self.employee.id, "message": "Please review today's roster."},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(
+            AffiliateMessage.objects.filter(
+                sender=self.affiliate_user,
+                recipient=self.employee,
+            ).exists()
+        )
+        notification = Notification.objects.get(
+            user=self.employee,
+            notification_type="message",
+            title="New affiliate message",
+        )
+        self.assertIn("/staff/messages/", notification.target_url)
+        self.client.force_authenticate(user=self.employee)
+        marked_read = self.client.post(
+            reverse("affiliate-message-read", kwargs={"pk": response.data["id"]}),
+            format="json",
+        )
+        self.assertEqual(marked_read.status_code, 200, marked_read.data)
+        notification.refresh_from_db()
+        self.assertTrue(notification.is_read)
+
+        self.client.force_authenticate(user=self.affiliate_user)
+        forbidden = self.client.post(
+            reverse("affiliate-messages"),
+            {"recipient": self.other_employee.id, "message": "Hi"},
+            format="json",
+        )
+        self.assertEqual(forbidden.status_code, 403)

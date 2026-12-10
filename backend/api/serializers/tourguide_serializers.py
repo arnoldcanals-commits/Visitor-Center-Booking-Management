@@ -1,6 +1,7 @@
 # tourguide_serializers.py
 from rest_framework import serializers
 from django.db.models import Prefetch
+from django.utils import timezone
 
 from api.models import (
     User,
@@ -65,6 +66,20 @@ class TourGuideStatusSerializer(serializers.ModelSerializer):
     def validate_status(self, value):
         if value not in ["available", "busy", "on_leave"]:
             raise serializers.ValidationError("Invalid status.")
+        if value in ("available", "on_leave"):
+            from ..models import TourEvent
+
+            today = timezone.localdate()
+            if TourEvent.objects.filter(
+                assigned_guide=self.instance,
+                is_active=True,
+                is_archived=False,
+                start_date__lte=today,
+                end_date__gte=today,
+            ).exists():
+                raise serializers.ValidationError(
+                    "This guide is assigned to an active event and cannot be marked available or on leave."
+                )
         return value
 
 

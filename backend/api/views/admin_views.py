@@ -1,6 +1,7 @@
 import json
 
 from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from rest_framework import generics, serializers
@@ -79,6 +80,7 @@ class AdminAllDataView(AdminBaseView, APIView):
     Uses select_related and prefetch_related to prevent N+1 query issues.
     """
     def get(self, request):
+        TourEvent.refresh_guide_statuses()
         context = {"request": request}
 
         data = {
@@ -90,11 +92,24 @@ class AdminAllDataView(AdminBaseView, APIView):
                 Booking.objects.select_related(
                     "tourist", "package", "event",
                     "assigned_guide", "itinerary"
-                ).prefetch_related("booking_guests__guest", "booking_guests__qrcode"),
+                ).prefetch_related(
+                    "booking_guests__guest",
+                    "booking_guests__qrcode",
+                    "permit_requests__template",
+                    "permit_requests__guests",
+                ).annotate(
+                    unread_message_count=Count(
+                        "messages",
+                        filter=Q(
+                            messages__recipient=request.user,
+                            messages__is_read=False,
+                        ),
+                    )
+                ),
                 many=True, context=context
             ).data,
             "packages": AdminTourPackageSerializer(
-                TourPackage.objects.prefetch_related("images"),
+                TourPackage.objects.prefetch_related("images", "permit_templates"),
                 many=True, context=context
             ).data,
             "events": AdminTourEventSerializer(
@@ -103,7 +118,11 @@ class AdminAllDataView(AdminBaseView, APIView):
                     "required_qualification",
                     "required_permit_type",
                     "active_itinerary",
-                ).prefetch_related("event_stations__station"),
+                ).prefetch_related(
+                    "event_stations__station",
+                    "bookings__permit_requests__template",
+                    "bookings__permit_requests__guests",
+                ),
                 many=True, context=context
             ).data,
             "activities": AdminActivitySerializer(
@@ -333,7 +352,9 @@ class AdminTourEventListCreateView(AdminListCreateView):
         return TourEvent.objects.select_related(
             "package", "assigned_guide", "active_itinerary"
         ).prefetch_related(
-            "event_stations__station"
+            "event_stations__station",
+            "bookings__permit_requests__template",
+            "bookings__permit_requests__guests",
         )
 
 
@@ -362,7 +383,9 @@ class AdminTourEventDetailView(AdminRetrieveUpdateDestroyView):
         return TourEvent.objects.select_related(
             "package", "assigned_guide", "active_itinerary"
         ).prefetch_related(
-            "event_stations__station"
+            "event_stations__station",
+            "bookings__permit_requests__template",
+            "bookings__permit_requests__guests",
         )
 
 

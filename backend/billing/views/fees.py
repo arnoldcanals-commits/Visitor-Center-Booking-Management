@@ -1,8 +1,18 @@
-from rest_framework import generics, viewsets, permissions
+from rest_framework import generics, viewsets
 from rest_framework.permissions import AllowAny
+from rest_framework.permissions import BasePermission
 from ..models import FeeType, PaymentMethod
 from ..serializers import FeeTypeSerializer
 from ..serializers.admin import AdminPaymentMethodSerializer
+
+
+class IsBookingStaff(BasePermission):
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.role in {"staff", "admin"}
+        )
 
 
 class PaymentMethodListView(generics.ListAPIView):
@@ -17,7 +27,7 @@ class PaymentMethodListView(generics.ListAPIView):
 class FeeTypeViewSet(viewsets.ModelViewSet):
     queryset = FeeType.objects.all().order_by("-id")
     serializer_class = FeeTypeSerializer
-    permission_classes = [permissions.IsAuthenticated]  # adjust if needed
+    permission_classes = [IsBookingStaff]
 
 from rest_framework import viewsets, permissions
 from ..models import BillItem
@@ -30,4 +40,4 @@ class BillItemViewSet(viewsets.ModelViewSet):
     ).all().order_by("-id")
 
     serializer_class = BillItemSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsBookingStaff]

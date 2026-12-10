@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import {
   Home,
   Users,
+  MessageSquare,
   Clipboard,
   Ticket,
   Calendar,
@@ -22,13 +23,16 @@ import { AdminDataContext } from "../contexts/AdminDataContext";
 const sections = [
   {
     title: "General",
+    icon: Home,
     links: [
       { name: "Dashboard", to: "/dashboard", icon: Home },
       { name: "Users", to: "/users", icon: Users },
+      { name: "Affiliate Messages", to: "/affiliate-messages", icon: MessageSquare },
     ],
   },
   {
     title: "Management",
+    icon: Clipboard,
     links: [
       { name: "Packages", to: "/packages", icon: Clipboard },
       { name: "Events", to: "/events", icon: Calendar },
@@ -39,6 +43,7 @@ const sections = [
   },
   {
     title: "Tracking",
+    icon: MapPin,
     links: [
       { name: "Guest Tracking", to: "/tracking", icon: MapPin },
       { name: "Permit Tracking", to: "/permit", icon: CheckCircle },
@@ -47,6 +52,7 @@ const sections = [
   },
   {
     title: "Reports",
+    icon: BarChart2,
     links: [
       { name: "Ratings", to: "/ratings", icon: Star },
       { name: "Reports", to: "/reports", icon: BarChart2 },
@@ -63,14 +69,28 @@ export default function Sidebar({
 }) {
   const { adminData } = useContext(AdminDataContext);
   const location = useLocation();
-  const [trackingExpanded, setTrackingExpanded] = useState(false);
+  const [expandedSections, setExpandedSections] = useState({
+    General: true,
+    Management: true,
+    Tracking: false,
+    Reports: true,
+  });
   const siteName = adminData.site_configuration?.[0]?.website_name || "Website Name";
-  const isTrackingRoute =
-    location.pathname.startsWith("/tracking") || location.pathname.startsWith("/permit");
+  const activeSectionTitle = sections.find((section) => section.links.some(({ to }) => (
+    location.pathname === to || location.pathname.startsWith(`${to}/`)
+  )))?.title;
 
   useEffect(() => {
-    if (isTrackingRoute) setTrackingExpanded(true);
-  }, [isTrackingRoute]);
+    if (activeSectionTitle) {
+      setExpandedSections((expanded) => (
+        expanded[activeSectionTitle] ? expanded : { ...expanded, [activeSectionTitle]: true }
+      ));
+    }
+  }, [activeSectionTitle]);
+
+  const toggleSection = (title) => {
+    setExpandedSections((expanded) => ({ ...expanded, [title]: !expanded[title] }));
+  };
 
   return (
     <>
@@ -115,62 +135,56 @@ export default function Sidebar({
           />
         </Link>
 
-        <nav className="flex-1 overflow-y-auto p-2 space-y-4">
+        <nav className="no-scrollbar flex-1 overflow-y-auto p-2 space-y-4">
           {sections.map((section) => (
             <div key={section.title}>
-              {section.title === "Tracking" ? (
-                <button
-                  type="button"
-                  title={!open ? "Tracking" : undefined}
-                  aria-expanded={trackingExpanded}
-                  aria-controls="admin-tracking-links"
-                  onClick={() => setTrackingExpanded((expanded) => !expanded)}
-                  className={`flex w-full items-center rounded-lg p-2 text-sm transition-colors duration-200 ${
-                    open ? "gap-3" : "justify-center"
-                  } ${
-                    isTrackingRoute
-                      ? "font-medium"
-                      : "font-normal text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-gray-800"
-                  }`}
-                  style={isTrackingRoute
-                    ? {
-                        backgroundColor: "color-mix(in srgb, var(--accent) 14%, transparent)",
-                        color: "var(--accent)",
-                      }
-                    : undefined}
-                >
-                  <MapPin className="h-[18px] w-[18px] shrink-0" />
-                  {open && (
-                    <>
-                      <span className="flex-1 text-left">Tracking</span>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={`h-4 w-4 transition-transform ${trackingExpanded ? "rotate-180" : ""}`}
-                      />
-                    </>
-                  )}
-                </button>
-              ) : open && (
-                <h3 className="text-gray-400 dark:text-gray-500 uppercase text-xs font-semibold px-2 mb-2 animate-fadeIn">
-                  {section.title}
-                </h3>
-              )}
-              <div
-                id={section.title === "Tracking" ? "admin-tracking-links" : undefined}
-                className="space-y-1"
+              <button
+                type="button"
+                title={!open ? section.title : undefined}
+                aria-expanded={expandedSections[section.title]}
+                aria-controls={`admin-${section.title.toLowerCase()}-links`}
+                onClick={() => toggleSection(section.title)}
+                className={`flex w-full items-center rounded-lg px-2 py-1.5 text-sm transition-colors duration-200 ${
+                  open ? "gap-3" : "justify-center"
+                } ${
+                  activeSectionTitle === section.title
+                    ? "font-medium"
+                    : "font-normal text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-gray-800"
+                }`}
+                style={activeSectionTitle === section.title
+                  ? {
+                      backgroundColor: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                      color: "var(--accent)",
+                    }
+                  : undefined}
               >
-                {(section.title !== "Tracking" || trackingExpanded) && section.links.map((link) => {
+                <section.icon className="h-[18px] w-[18px] shrink-0" />
+                {open && (
+                  <>
+                    <span className="flex-1 text-left">{section.title}</span>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`h-4 w-4 transition-transform ${expandedSections[section.title] ? "rotate-180" : ""}`}
+                    />
+                  </>
+                )}
+              </button>
+              <div
+                id={`admin-${section.title.toLowerCase()}-links`}
+                className="mt-1 space-y-1"
+              >
+                {expandedSections[section.title] && section.links.map((link) => {
                   const Icon = link.icon;
                   return (
                     <NavLink
                       key={link.to}
                       to={link.to}
-                      title={!open && section.title === "Tracking" ? link.name : undefined}
+                      title={!open ? link.name : undefined}
                       className={({ isActive }) =>
                         `group flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 ${
                         !open ? "justify-center" : ""
                         } ${
-                        section.title === "Tracking" && open ? "ml-4" : ""
+                        open ? "ml-4" : ""
                         } ${
                           isActive
                             ? "font-medium"
@@ -203,7 +217,7 @@ export default function Sidebar({
 
       {/* Mobile Sidebar */}
       {mobileOpen && (
-        <aside className="fixed inset-x-0 top-[68px] bottom-0 z-50 bg-white dark:bg-gray-900 shadow-lg flex flex-col p-4 overflow-y-auto animate-slideInLeft">
+        <aside className="no-scrollbar fixed inset-x-0 top-[68px] bottom-0 z-50 bg-white dark:bg-gray-900 shadow-lg flex flex-col p-4 overflow-y-auto animate-slideInLeft">
           <div className="flex items-center justify-between mb-6">
             <Link
               to="/dashboard"
@@ -229,39 +243,35 @@ export default function Sidebar({
           <nav className="flex-1 space-y-4">
             {sections.map((section) => (
               <div key={section.title}>
-                {section.title === "Tracking" ? (
-                  <button
-                    type="button"
-                    aria-expanded={trackingExpanded}
-                    aria-controls="admin-mobile-tracking-links"
-                    onClick={() => setTrackingExpanded((expanded) => !expanded)}
-                    className={`flex w-full items-center gap-3 rounded-lg p-2 text-sm transition-colors duration-200 ${
-                      isTrackingRoute
-                        ? "font-medium"
-                        : "font-normal text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-gray-800"
-                    }`}
-                    style={isTrackingRoute
-                      ? {
-                          backgroundColor: "color-mix(in srgb, var(--accent) 14%, transparent)",
-                          color: "var(--accent)",
-                        }
-                      : undefined}
-                  >
-                    <MapPin className="h-[18px] w-[18px] shrink-0" />
-                    <span className="flex-1 text-left">Tracking</span>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={`h-4 w-4 transition-transform ${trackingExpanded ? "rotate-180" : ""}`}
-                    />
-                  </button>
-                ) : (
-                  <h3 className="text-gray-400 dark:text-gray-500 uppercase text-xs font-semibold px-2 mb-2">{section.title}</h3>
-                )}
-                <div
-                  id={section.title === "Tracking" ? "admin-mobile-tracking-links" : undefined}
-                  className="space-y-1"
+                <button
+                  type="button"
+                  aria-expanded={expandedSections[section.title]}
+                  aria-controls={`admin-mobile-${section.title.toLowerCase()}-links`}
+                  onClick={() => toggleSection(section.title)}
+                  className={`flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors duration-200 ${
+                    activeSectionTitle === section.title
+                      ? "font-medium"
+                      : "font-normal text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-gray-800"
+                  }`}
+                  style={activeSectionTitle === section.title
+                    ? {
+                        backgroundColor: "color-mix(in srgb, var(--accent) 14%, transparent)",
+                        color: "var(--accent)",
+                      }
+                    : undefined}
                 >
-                  {(section.title !== "Tracking" || trackingExpanded) && section.links.map((link) => {
+                  <section.icon className="h-[18px] w-[18px] shrink-0" />
+                  <span className="flex-1 text-left">{section.title}</span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`h-4 w-4 transition-transform ${expandedSections[section.title] ? "rotate-180" : ""}`}
+                  />
+                </button>
+                <div
+                  id={`admin-mobile-${section.title.toLowerCase()}-links`}
+                  className="mt-1 space-y-1"
+                >
+                  {expandedSections[section.title] && section.links.map((link) => {
                     const Icon = link.icon;
                     return (
                       <NavLink
@@ -270,7 +280,7 @@ export default function Sidebar({
                         onClick={onCloseMobile}
                         className={({ isActive }) =>
                           `group flex items-center gap-3 p-2 rounded-lg transition-colors duration-200 ${
-                            section.title === "Tracking" ? "ml-4" : ""
+                            "ml-4"
                           } ${
                             isActive
                               ? "font-medium"

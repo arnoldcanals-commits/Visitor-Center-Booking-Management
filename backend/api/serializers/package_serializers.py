@@ -39,7 +39,11 @@ class TourPackageSerializer(serializers.ModelSerializer):
     average_rating = serializers.SerializerMethodField()
     class Meta:
         model = TourPackage
-        fields = ['id', 'name', 'description', 'base_price', 'images', 'activities', 'short_description', "digest","average_rating"]
+        fields = [
+            'id', 'name', 'description', 'base_price', 'images', 'activities',
+            'short_description', "digest", "average_rating", "requires_permit",
+            "requires_tour_guide",
+        ]
 
     def get_average_rating(self, obj):
         avg = (
@@ -100,7 +104,8 @@ class PackageDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = TourPackage
         fields = [
-            'id', 'name', 'short_description', 'description', 'base_price', 'requires_permit',
+            'id', 'name', 'short_description', 'description', 'base_price',
+            'requires_permit', 'requires_tour_guide',
             'created_at', 'images', 'events', 'activities', 'booking_count', 'average_rating', 'guide_reviews','digest',
         ]
     

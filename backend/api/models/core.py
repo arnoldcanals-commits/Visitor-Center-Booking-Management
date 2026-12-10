@@ -72,6 +72,7 @@ class User(AbstractUser, BaseModel):
         ("station_staff", "Station Staff"),
         ("driver", "Driver"),
         ("ranger", "Ranger"),
+        ("affiliate", "Affiliate"),
         ("admin", "Admin"),
         
     ]
@@ -102,6 +103,13 @@ class User(AbstractUser, BaseModel):
 
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="tourist")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, blank=True, null=True)
+    affiliate = models.ForeignKey(
+        "billing.Affiliate",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="users",
+    )
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["username"]

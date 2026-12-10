@@ -3,6 +3,8 @@ from django.db import transaction
 from django.db.models import Avg
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+from django.db.models import Q
+from datetime import timedelta
 
 from ..models import (
     Activity,
@@ -20,6 +22,7 @@ from ..models import (
     EventStationGuideCheck,
     EventStation,
 )
+from permit.models import Permit as PermitRequest
 
 User = get_user_model()
 
@@ -218,6 +221,32 @@ class UserPermitSerializer(serializers.ModelSerializer):
         return None
 
 
+class PermitRequestSerializer(serializers.ModelSerializer):
+    template_name = serializers.CharField(source="template.name", read_only=True)
+    generated_pdf_url = serializers.SerializerMethodField()
+    signed_pdf_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PermitRequest
+        fields = [
+            "id", "booking", "template", "template_name", "status",
+            "fee_amount", "generated_pdf_url", "signed_pdf_url", "created_at",
+        ]
+        read_only_fields = fields
+
+    def _file_url(self, file_field):
+        request = self.context.get("request")
+        if not file_field:
+            return None
+        return request.build_absolute_uri(file_field.url) if request else file_field.url
+
+    def get_generated_pdf_url(self, obj):
+        return self._file_url(obj.generated_pdf)
+
+    def get_signed_pdf_url(self, obj):
+        return self._file_url(obj.signed_pdf)
+
+
 # ============================================================
 # REVIEW
 # ============================================================
@@ -342,6 +371,7 @@ class BookingSerializer(serializers.ModelSerializer):
     booking_guests = BookingGuestSerializer(many=True, read_only=True)
     event = TourEventSerializer(read_only=True)
     permit = UserPermitSerializer(read_only=True)
+    permit_requests = PermitRequestSerializer(many=True, read_only=True)
     reviews = ReviewSerializer(many=True, read_only=True)
     itinerary = TourEventItinerarySerializer(read_only=True)
     assigned_guide = AssignedTourGuideSerializer(read_only=True)
@@ -383,6 +413,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "event_start_date",
             "event_end_date",
             "permit",
+            "permit_requests",
             "reviews",
             "can_review",
             "event_station_checks",
@@ -421,6 +452,67 @@ class BookingSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     "guests": "All guest activities must belong to the chosen package."
                 })
+
+        if self.instance is None:
+            booking_guests = attrs.get("booking_guests", [])
+            guests = [item["guest"] for item in booking_guests]
+
+            check_in = attrs.get("check_in") or timezone.now()
+            check_out = attrs.get("check_out") or check_in + timedelta(days=1)
+            if check_out <= check_in:
+                raise serializers.ValidationError({
+                    "check_out": "Check-out must be later than check-in."
+                })
+
+            existing_bookings = Booking.objects.filter(
+                booking_guests__guest__in=guests,
+                status__in=["pending", "approved", "active"],
+                is_archived=False,
+            ).distinct().prefetch_related("booking_guests")
+            overlapping = []
+            guest_ids = {guest.id for guest in guests}
+            overlapping_guest_names = set()
+            for existing in existing_bookings:
+                existing_start = existing.check_in
+                existing_end = existing.check_out or existing_start + timedelta(days=1)
+                if existing_start < check_out and existing_end > check_in:
+                    overlapping_guest_names.update(
+                        link.guest.full_name
+                        for link in existing.booking_guests.select_related("guest").all()
+                        if link.guest_id in guest_ids
+                    )
+            from permit.models import Permit as PermitRequest
+
+            active_requests = PermitRequest.objects.filter(
+                guests__in=guests,
+                booking__isnull=False,
+                status__in=["pending_payment", "paid", "generated"],
+            ).select_related("booking").prefetch_related("guests").distinct()
+            for permit_request in active_requests:
+                existing_start = permit_request.booking.check_in
+                existing_end = permit_request.booking.check_out or existing_start + timedelta(days=1)
+                if existing_start < check_out and existing_end > check_in:
+                    overlapping_guest_names.update(
+                        guest.full_name
+                        for guest in permit_request.guests.all()
+                        if guest.id in guest_ids
+                    )
+            overlapping.extend(overlapping_guest_names)
+            if overlapping:
+                raise serializers.ValidationError({
+                    "guests": (
+                        "A guest already has a pending, approved, or active booking "
+                        f"during these dates: {', '.join(sorted(set(overlapping)))}."
+                    )
+                })
+
+            needs_permit = bool(
+                package and package.requires_permit
+            )
+            if needs_permit and not package.permit_templates.exists():
+                raise serializers.ValidationError({
+                    "package": "This package requires a permit but has no associated permit templates."
+                })
         return attrs
 
     @transaction.atomic
@@ -445,6 +537,22 @@ class BookingSerializer(serializers.ModelSerializer):
             )
             if guest_activities:
                 booking_guest.activities.set(guest_activities)
+
+        if booking.package and booking.package.requires_permit:
+            from decimal import Decimal
+            from permit.models import Permit as PermitRequest
+
+            permit_templates = booking.package.permit_templates.all()
+            for template in permit_templates:
+                permit_request = PermitRequest.objects.create(
+                    created_by=request.user,
+                    booking=booking,
+                    template=template,
+                    fee_amount=Decimal("50.00") * booking.booking_guests.count(),
+                )
+                permit_request.guests.set(
+                    booking.booking_guests.values_list("guest_id", flat=True)
+                )
 
         return booking
 

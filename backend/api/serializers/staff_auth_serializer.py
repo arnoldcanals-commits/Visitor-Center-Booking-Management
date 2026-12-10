@@ -5,7 +5,15 @@ from django.contrib.auth import get_user_model
 
 User = get_user_model()
 
-STAFF_ROLES = ["tour_guide", "staff", "station_staff", "admin","driver"]
+STAFF_ROLES = [
+    "tour_guide",
+    "staff",
+    "station_staff",
+    "admin",
+    "driver",
+    "ranger",
+    "affiliate",
+]
 
 
 class StaffTokenObtainPairSerializer(TokenObtainPairSerializer):

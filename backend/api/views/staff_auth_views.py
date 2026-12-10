@@ -32,4 +32,6 @@ class StaffMeView(APIView):
             "email": user.email,
             "role": user.role,
             "status": user.status,
+            "affiliate": user.affiliate_id,
+            "affiliate_name": user.affiliate.name if user.affiliate_id else None,
         })

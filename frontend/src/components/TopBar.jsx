@@ -6,6 +6,7 @@ import AuthPanel from "./AuthPanel";
 import SearchBar from "./SearchBar";
 import api from "../api";
 import NotificationBell from "./Notifications";
+import MessagesModal from "./MessagesModal";
 import UserMenu from "./usermenu";
 import ProfileModal from "./UserInfo";
 import { AuthContext } from "./Auth";
@@ -176,6 +177,7 @@ export default function TopBar({ search: propSearch, setSearch: propSetSearch })
             ) : (
               <>
                 <NotificationBell />
+                <MessagesModal />
                 <UserMenu user={user} logout={logout} onOpenProfile={openProfile} />
               </>
             )}
@@ -207,6 +209,7 @@ export default function TopBar({ search: propSearch, setSearch: propSetSearch })
 )}
 
             <NotificationBell />
+            {isAuthenticated && <MessagesModal />}
             <button
               type="button"
               aria-label="Toggle menu"

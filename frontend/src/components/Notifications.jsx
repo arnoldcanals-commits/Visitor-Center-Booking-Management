@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import api from '../api';
-import { Bell, BellDot, CheckCheck, Info, Calendar, FileText, AlertCircle, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Bell, BellDot, CheckCheck, Info, Calendar, FileText, AlertCircle, Loader2, ChevronLeft, ChevronRight, MessageSquare } from 'lucide-react';
 import { AuthContext } from './Auth';
 import { getAuthToken } from "../utils/authTokens";
 // itemsPerPage is now a prop so any parent can control the page size,
@@ -19,6 +19,7 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
       case 'booking': return <Calendar size={18} className="text-blue-500" />;
       case 'permit': return <FileText size={18} className="text-green-500" />;
       case 'system': return <Info size={18} className="text-purple-500" />;
+      case 'message': return <MessageSquare size={18} className="text-violet-500" />;
       default: return <AlertCircle size={18} className="text-gray-500" />;
     }
   };
@@ -108,7 +109,8 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
     <div className="relative inline-block" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2 text-gray-600 hover:bg-gray-100 rounded-full transition-all border-none bg-transparent cursor-pointer flex items-center justify-center"
+        aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
+        className="relative flex cursor-pointer items-center justify-center rounded-full border-none bg-transparent p-2 text-gray-600 transition-all hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
       >
         {unreadCount > 0 ? <BellDot size={22} className="text-[var(--accent)]" /> : <Bell size={22} />}
         {unreadCount > 0 && (
@@ -119,9 +121,9 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-3 w-80 bg-white border border-gray-200 rounded-xl shadow-2xl z-[100] overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center justify-between p-4 border-b border-gray-100 bg-white">
-            <span className="font-bold text-gray-800 text-sm">Notifications</span>
+        <div className="absolute right-0 z-[100] mt-3 w-80 overflow-hidden rounded-xl border border-gray-200 bg-white text-gray-900 shadow-2xl animate-in fade-in slide-in-from-top-2 duration-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
+          <div className="flex items-center justify-between border-b border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
+            <span className="text-sm font-bold text-gray-800 dark:text-gray-100">Notifications</span>
             <button
                 onClick={markAllAsRead}
                 disabled={loading || unreadCount === 0}
@@ -134,7 +136,7 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
 
           <div className="min-h-[100px] max-h-[440px] overflow-y-auto bg-white dark:bg-gray-900">
             {currentItems.length === 0 ? (
-              <div className="p-10 text-center text-gray-400">
+              <div className="p-10 text-center text-gray-400 dark:text-gray-500">
                 <Bell size={40} className="mx-auto mb-2 opacity-10" />
                 <p className="text-sm">No notifications yet</p>
               </div>
@@ -143,17 +145,19 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
                 <div
                   key={n.id}
                   onClick={() => markAsRead(n.id, n.is_read)}
-                  className={`flex gap-3 p-4 border-b border-gray-50 transition-all ${
-                    n.is_read ? 'bg-white opacity-70' : 'bg-teal-50/30 hover:bg-teal-50'
-                  } cursor-pointer`}
+                  className={`flex cursor-pointer gap-3 border-b border-gray-100 p-4 transition-all dark:border-gray-800 ${
+                    n.is_read
+                      ? 'bg-white opacity-70 dark:bg-gray-900'
+                      : 'bg-teal-50/30 hover:bg-teal-50 dark:bg-teal-900/20 dark:hover:bg-teal-900/40'
+                  }`}
                 >
                   <div className="mt-1">{getIcon(n.notification_type)}</div>
                   <div className="flex-1 min-w-0">
-                    <p className={`text-sm leading-tight ${n.is_read ? 'text-gray-600' : 'font-bold text-gray-900'}`}>
+                    <p className={`text-sm leading-tight ${n.is_read ? 'text-gray-600 dark:text-gray-300' : 'font-bold text-gray-900 dark:text-white'}`}>
                       {n.title}
                     </p>
-                    <p className="text-xs text-gray-500 mt-1 line-clamp-2">{n.message}</p>
-                    <p className="text-[10px] text-gray-400 mt-2">{n.created_at_formatted}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-gray-500 dark:text-gray-400">{n.message}</p>
+                    <p className="mt-2 text-[10px] text-gray-400 dark:text-gray-500">{n.created_at_formatted}</p>
                   </div>
                   {!n.is_read && <div className="w-2 h-2 bg-teal-500 rounded-full mt-2 flex-shrink-0" />}
                 </div>
@@ -163,16 +167,17 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
 
           {/* Pagination Controls + adjustable page size */}
           {sortedNotifications.length > 0 && (
-            <div className="flex items-center justify-between px-4 py-2 bg-gray-50 border-t border-gray-100 gap-2">
+            <div className="flex items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 px-4 py-2 dark:border-gray-700 dark:bg-gray-800">
               <button
                 onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                 disabled={currentPage === 1}
-                className="p-1 disabled:opacity-30 hover:bg-gray-200 rounded-md transition-colors border-none bg-transparent cursor-pointer"
+                aria-label="Previous notifications page"
+                className="cursor-pointer rounded-md border-none bg-transparent p-1 transition-colors hover:bg-gray-200 disabled:opacity-30 dark:hover:bg-gray-700"
               >
                 <ChevronLeft size={18} />
               </button>
 
-              <span className="text-[11px] text-gray-500 font-medium">
+              <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
                 Page {currentPage} of {totalPages}
               </span>
 
@@ -183,7 +188,7 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
                     setItemsPerPage(Number(e.target.value));
                     setCurrentPage(1);
                   }}
-                  className="text-[11px] border border-gray-200 rounded-md bg-white text-gray-600 px-4 py-0.5 cursor-pointer"
+                  className="cursor-pointer rounded-md border border-gray-200 bg-white px-4 py-0.5 text-[11px] text-gray-600 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
                 >
                   {pageSizeOptions.map(size => (
                     <option key={size} value={size}>{size}/page</option>
@@ -193,7 +198,8 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
                 <button
                   onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
                   disabled={currentPage === totalPages}
-                  className="p-1 disabled:opacity-30 hover:bg-gray-200 rounded-md transition-colors border-none bg-transparent cursor-pointer"
+                  aria-label="Next notifications page"
+                  className="cursor-pointer rounded-md border-none bg-transparent p-1 transition-colors hover:bg-gray-200 disabled:opacity-30 dark:hover:bg-gray-700"
                 >
                   <ChevronRight size={18} />
                 </button>

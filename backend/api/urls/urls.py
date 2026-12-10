@@ -26,6 +26,17 @@ from api.views import (
     FAQListView,
     InformationListView,
 )
+from api.views.affiliate_views import (
+    AdminAffiliateAssignmentDetailView,
+    AdminAffiliateAssignmentListCreateView,
+    AffiliateAttendanceView,
+    AffiliateBillingSummaryView,
+    AffiliateDashboardView,
+    AffiliateMessageContactsView,
+    AffiliateMessageListCreateView,
+    AffiliateMessageReadView,
+    MyAttendanceQRCodeView,
+)
 
 # ============================================================
 # ROUTER
@@ -61,6 +72,26 @@ urlpatterns = [
     path("packages/<int:pk>/", PackageDetailView.as_view(), name="package-detail"),
     path("packages/", TourPackageViewSet.as_view({"get": "list"}), name="package-list"),
     path("booking/book/", BookingCreateView.as_view(), name="booking-create"),
+    path("booking-messages/", BookingMessageListCreateView.as_view(), name="booking-messages"),
+    path(
+        "booking-messages/<int:pk>/read/",
+        BookingMessageReadView.as_view(),
+        name="booking-message-read",
+    ),
+    path("affiliate/attendance-qr/", MyAttendanceQRCodeView.as_view(), name="employee-attendance-qr"),
+    path("affiliate/dashboard/", AffiliateDashboardView.as_view(), name="affiliate-dashboard"),
+    path("affiliate/attendance/", AffiliateAttendanceView.as_view(), name="affiliate-attendance"),
+    path("affiliate/billing-summary/", AffiliateBillingSummaryView.as_view(), name="affiliate-billing-summary"),
+    path("affiliate/messages/contacts/", AffiliateMessageContactsView.as_view(), name="affiliate-message-contacts"),
+    path("affiliate/messages/", AffiliateMessageListCreateView.as_view(), name="affiliate-messages"),
+    path("affiliate/messages/<int:pk>/read/", AffiliateMessageReadView.as_view(), name="affiliate-message-read"),
+    path("site_admin/affiliate-assignments/", AdminAffiliateAssignmentListCreateView.as_view(), name="admin-affiliate-assignments"),
+    path("site_admin/affiliate-assignments/<int:pk>/", AdminAffiliateAssignmentDetailView.as_view(), name="admin-affiliate-assignment-detail"),
+    path(
+        "booking-messages/<int:booking_id>/reply-settings/",
+        BookingMessageReplySettingsView.as_view(),
+        name="booking-message-reply-settings",
+    ),
     path(
         "booking/my/",
         UserBookingViewSet.as_view({"get": "list", "patch": "partial_update"}),

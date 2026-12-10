@@ -8,7 +8,12 @@ class TourPackage(BaseModel):
     description = models.TextField()
     base_price = models.DecimalField(max_digits=10, decimal_places=2)
     requires_permit = models.BooleanField(default=False)
-  
+    requires_tour_guide = models.BooleanField(default=False)
+    permit_templates = models.ManyToManyField(
+        "permit.PermitTemplate",
+        blank=True,
+        related_name="packages",
+    )
 
     def __str__(self):
         return self.name

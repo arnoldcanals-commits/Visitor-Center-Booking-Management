@@ -4,7 +4,8 @@ import {
   Plus, Edit2, Archive, Eye, EyeOff, Package, Search,
   Image as ImageIcon, X, ArchiveRestore, Maximize2,
   CheckCircle2, Star, Info, FileText, Tag, DollarSign, Calendar,
-  LayoutGrid, List as ListIcon, ChevronLeft, ChevronRight, ListChecks, Trash2
+  LayoutGrid, List as ListIcon, ChevronLeft, ChevronRight, ListChecks, Trash2,
+  ShieldCheck, UserRound,
 } from 'lucide-react';
 
 import { useEditor, EditorContent } from '@tiptap/react';
@@ -17,6 +18,7 @@ const LONG_PRESS_MS = 450;
 const EMPTY_FORM = {
   name: '', short_description: '', digest: '',
   description: '', base_price: '', requires_permit: false,
+  requires_tour_guide: false, permit_templates: [],
   is_active: true, is_archived: false,
 };
 const EDITABLE_FIELDS = Object.keys(EMPTY_FORM);
@@ -161,6 +163,7 @@ const Packages = () => {
   const [listLoading, setListLoading] = useState(false);
   const [firstLoadDone, setFirstLoadDone] = useState(false);
   const [error, setError] = useState(null);
+  const [permitTemplates, setPermitTemplates] = useState([]);
   const reqId = useRef(0);
 
   // filters
@@ -244,6 +247,18 @@ const Packages = () => {
 
   useEffect(() => { fetchList(); }, [fetchList]);
 
+  useEffect(() => {
+    let active = true;
+    api.get('api/permit-templates/')
+      .then(({ data }) => {
+        if (active) setPermitTemplates(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (active) setError('Could not load permit templates.');
+      });
+    return () => { active = false; };
+  }, []);
+
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
   /* ---------- row actions ---------- */
@@ -286,6 +301,7 @@ const Packages = () => {
       const { data } = await api.get(`api/site_admin/tour-packages/${pkg.id}/`);
       const form = {};
       EDITABLE_FIELDS.forEach(k => { form[k] = data[k] ?? EMPTY_FORM[k]; });
+      form.permit_templates = (data.permit_templates || []).map(String);
       setFormData(form);
     } catch {
       setIsModalOpen(false);
@@ -300,9 +316,10 @@ const Packages = () => {
     if (saving || modalLoading) return;
 
     const body = new FormData();
-    EDITABLE_FIELDS.forEach(k => {
+    EDITABLE_FIELDS.filter(k => k !== 'permit_templates').forEach(k => {
       if (formData[k] !== null && formData[k] !== undefined) body.append(k, formData[k]);
     });
+    body.append('permit_templates', JSON.stringify(formData.permit_templates || []));
     selectedImages.forEach(file => body.append('uploaded_images', file));
 
     setSaving(true);
@@ -828,7 +845,50 @@ const Packages = () => {
                         <input type="checkbox" id="permit" className="w-5 h-5 rounded-md accent-[var(--accent)]" checked={formData.requires_permit} onChange={e => setFormData({ ...formData, requires_permit: e.target.checked })} />
                         <label htmlFor="permit" className="text-xs font-black text-slate-700 dark:text-gray-300 cursor-pointer uppercase">Requires Permit</label>
                       </div>
+
+                      <div className="flex items-center gap-4 px-5 bg-slate-50 rounded-xl border-2 border-slate-100 dark:bg-gray-900 dark:text-gray-300 dark:border-slate-700">
+                        <input type="checkbox" id="tour-guide" className="w-5 h-5 rounded-md accent-[var(--accent)]" checked={formData.requires_tour_guide} onChange={e => setFormData({ ...formData, requires_tour_guide: e.target.checked })} />
+                        <label htmlFor="tour-guide" className="flex items-center gap-2 text-xs font-black text-slate-700 dark:text-gray-300 cursor-pointer uppercase"><UserRound size={14} /> Requires Tour Guide</label>
+                      </div>
                     </div>
+
+                    {formData.requires_permit && (
+                      <fieldset className="rounded-2xl border border-slate-200 p-5 dark:border-slate-700">
+                        <legend className="px-2 text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-gray-400">
+                          <span className="inline-flex items-center gap-2"><ShieldCheck size={14} /> Permit templates</span>
+                        </legend>
+                        <p className="mb-3 text-xs text-slate-500 dark:text-gray-400">
+                          A permit request will be created from each selected template when a visitor books this package.
+                        </p>
+                        {permitTemplates.length ? (
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {permitTemplates.map(template => {
+                              const selected = (formData.permit_templates || []).includes(String(template.id));
+                              return (
+                                <label key={template.id} className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                                  <input
+                                    type="checkbox"
+                                    checked={selected}
+                                    onChange={event => setFormData(current => ({
+                                      ...current,
+                                      permit_templates: event.target.checked
+                                        ? [...new Set([...(current.permit_templates || []).map(String), String(template.id)])]
+                                        : (current.permit_templates || []).filter(id => String(id) !== String(template.id)),
+                                    }))}
+                                    className="h-4 w-4 accent-[var(--accent)]"
+                                  />
+                                  <span className="font-semibold text-slate-700 dark:text-gray-200">
+                                    {template.name}{template.is_active ? '' : ' (Inactive)'}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-amber-700 dark:text-amber-400">Upload a permit template before enabling this requirement.</p>
+                        )}
+                      </fieldset>
+                    )}
 
                     <div>
                       <label className="flex items-center gap-2 text-[10px] font-black uppercase text-slate-400 dark:text-gray-500 mb-2 tracking-widest"><ImageIcon size={12} /> Media Upload</label>

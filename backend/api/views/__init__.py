@@ -15,3 +15,5 @@ from .admin_user_viewset import *
 from .admin_user_viewset import *
 from .admin_package_views import *
 from .article_views import *
+from .message_views import *
+from .affiliate_views import *

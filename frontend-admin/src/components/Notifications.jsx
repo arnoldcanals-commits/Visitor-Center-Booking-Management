@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useNavigate } from "react-router-dom";
 import api from '../api';
-import { Bell, BellDot, CheckCheck, Info, Calendar, FileText, AlertCircle, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Bell, BellDot, CheckCheck, Info, Calendar, FileText, AlertCircle, Loader2, ChevronLeft, ChevronRight, MessageSquare } from 'lucide-react';
 import { getAuthToken } from "../utils/authTokens";
 
 // itemsPerPage is now a prop so any parent can control the page size,
@@ -15,6 +16,7 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
   const [isRinging, setIsRinging] = useState(false);
   const hasRungOnLoad = useRef(false); // guards the one-time ring-on-load
   const dropdownRef = useRef(null);
+  const navigate = useNavigate();
 
   const triggerRing = () => {
     setIsRinging(false);
@@ -27,6 +29,7 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
       case 'booking': return <Calendar size={18} className="text-blue-500" />;
       case 'permit': return <FileText size={18} className="text-green-500" />;
       case 'system': return <Info size={18} className="text-purple-500" />;
+      case 'message': return <MessageSquare size={18} className="text-violet-500 dark:text-violet-400" />;
       default: return <AlertCircle size={18} className="text-gray-500 dark:text-gray-400" />;
     }
   };
@@ -71,7 +74,6 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
 
   const markAllAsRead = async () => {
     if (unreadCount === 0) return;
-    loading = true; // wait, using set state below
     setLoading(true);
     try {
       await api.post('/api/notifications/mark_all_as_read/');
@@ -93,6 +95,14 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
       setUnreadCount(prev => Math.max(0, prev - 1));
     } catch (err) {
       console.error("Mark read error:", err);
+    }
+  };
+
+  const handleNotificationClick = async (notification) => {
+    await markAsRead(notification.id, notification.is_read);
+    if (notification.notification_type === "message" && notification.target_url) {
+      navigate(notification.target_url);
+      setIsOpen(false);
     }
   };
 
@@ -182,7 +192,7 @@ const NotificationBell = ({ itemsPerPage: initialItemsPerPage = 5, pageSizeOptio
               currentItems.map(n => (
                 <div
                   key={n.id}
-                  onClick={() => markAsRead(n.id, n.is_read)}
+                  onClick={() => handleNotificationClick(n)}
                   className={`flex gap-3 p-4 border-b border-gray-50 dark:border-gray-800/50 transition-all ${
                     n.is_read ? 'bg-white dark:bg-gray-900 opacity-70' : 'bg-violet-50/30 dark:bg-violet-950/10 hover:bg-violet-50 dark:hover:bg-gray-800/60'
                   } cursor-pointer`}

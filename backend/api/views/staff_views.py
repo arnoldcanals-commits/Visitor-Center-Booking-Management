@@ -3,6 +3,7 @@ from rest_framework import generics
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
 
 from ..audit import AuditActorMixin
 from ..models import (
@@ -66,6 +67,11 @@ class StaffTokenRefreshView(TokenRefreshView):
 # BASE Staff GENERIC VIEW MIXIN
 # ============================================================
 class StaffRequestMixin(AuditActorMixin):
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        if request.user.role not in {"staff", "admin"}:
+            raise PermissionDenied("This staff workspace is not available to your role.")
+
     def get_serializer_context(self):
         return {"request": self.request}
 
@@ -73,7 +79,7 @@ class StaffRequestMixin(AuditActorMixin):
 # ============================================================
 # Staff ALL DATA VIEW
 # ============================================================
-class StaffAllDataView(APIView):
+class StaffAllDataView(StaffRequestMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):

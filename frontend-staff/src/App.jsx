@@ -31,6 +31,11 @@ import StationProfile from "./pages/station/Profile";
 // ================= DRIVER STAFF PAGES =================
 import DriverDashboard from "./pages/driver/dashboard";
 import DriverProfile from "./pages/driver/profile";
+import AffiliateDashboard from "./pages/affiliate/Dashboard";
+import AffiliateAttendance from "./pages/affiliate/Attendance";
+import AffiliateBillingReports from "./pages/affiliate/BillingReports";
+import AffiliateMessages from "./pages/affiliate/Messages";
+import AttendanceQRCode from "./pages/AttendanceQRCode";
 
 // ================= GUARDS & CONTEXT =================
 import RoleRoute from "./components/RoleRoute";
@@ -69,6 +74,12 @@ function RootRedirect() {
    if (user.role === "driver") {
     return <Navigate to="/driver" replace />;
   }
+   if (user.role === "ranger") {
+     return <Navigate to="/attendance-qr" replace />;
+   }
+   if (user.role === "affiliate") {
+     return <Navigate to="/affiliate" replace />;
+   }
 
   // staff / admin
   return <Navigate to="/staff" replace />;
@@ -144,6 +155,8 @@ function AppRoutes() {
         <Route path="ratings" element={<Ratings />} />
         <Route path="qrcodes" element={<QRCodes />} />
         <Route path="billing" element={<Billing />} />
+        <Route path="messages" element={<AffiliateMessages />} />
+        <Route path="attendance-qr" element={<AttendanceQRCode />} />
       </Route>
 
       {/* ================= STATION STAFF AREA ================= */}
@@ -196,6 +209,42 @@ function AppRoutes() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DriverDashboard />} />
         <Route path="profile" element={<DriverProfile />} />
+      </Route>
+
+      <Route
+        path="/affiliate"
+        element={
+          <RoleRoute allow={["affiliate"]}>
+            <Layout />
+          </RoleRoute>
+        }
+      >
+        <Route index element={<AffiliateDashboard />} />
+        <Route path="attendance" element={<AffiliateAttendance />} />
+        <Route path="reports" element={<AffiliateBillingReports />} />
+        <Route path="messages" element={<AffiliateMessages />} />
+        <Route path="attendance-qr" element={<AttendanceQRCode />} />
+      </Route>
+
+      <Route
+        path="/attendance-qr"
+        element={
+          <RoleRoute allow={["tour_guide", "staff", "station_staff", "driver", "ranger"]}>
+            <Layout />
+          </RoleRoute>
+        }
+      >
+        <Route index element={<AttendanceQRCode />} />
+      </Route>
+      <Route
+        path="/messages"
+        element={
+        <RoleRoute allow={["tour_guide", "station_staff", "driver", "ranger"]}>
+            <Layout />
+          </RoleRoute>
+        }
+      >
+        <Route index element={<AffiliateMessages />} />
       </Route>
 
       {/* ================= FALLBACK ================= */}

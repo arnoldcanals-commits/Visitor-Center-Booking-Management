@@ -11,6 +11,7 @@ import Packages from "./pages/Packages";
 import Events from "./pages/Events";
 import Bookings from "./pages/Bookings";
 import Affiliates from "./pages/Affiliates";
+import AffiliateMessages from "./pages/AffiliateMessages";
 import Ratings from "./pages/Ratings";
 import Tracking from "./pages/Tracking";
 import Reports from "./pages/Reports";
@@ -70,6 +71,7 @@ function AppRoutes() {
         <Route path="events" element={<Events />} />
         <Route path="bookings" element={<Bookings />} />
         <Route path="affiliates" element={<Affiliates />} />
+        <Route path="affiliate-messages" element={<AffiliateMessages />} />
         <Route path="tracking" element={<Tracking />} />
         <Route path="ratings" element={<Ratings />} />
         <Route path="billing" element={<Billing />} />

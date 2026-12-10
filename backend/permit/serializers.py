@@ -10,11 +10,14 @@ class GuestMiniSerializer(serializers.ModelSerializer):
 
 class PermitSerializer(serializers.ModelSerializer):
     guests = GuestMiniSerializer(many=True, read_only=True)
+    template_name = serializers.CharField(source="template.name", read_only=True)
+    booking_id = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Permit
         fields = [
-            "id", "guests", "status", "generated_pdf", "signed_pdf",
+            "id", "booking_id", "template_name", "guests", "status",
+            "generated_pdf", "signed_pdf",
             "fee_amount", "payment_reference", "paid_at",
             "signed_at", "signed_by", "created_at",
         ]

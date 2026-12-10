@@ -23,6 +23,13 @@ class Permit(BaseModel):
         null=True,
         blank=True,
     )
+    booking = models.ForeignKey(
+        "api.Booking",
+        on_delete=models.CASCADE,
+        related_name="permit_requests",
+        null=True,
+        blank=True,
+    )
     guests = models.ManyToManyField("api.Guest", related_name="permits")
     template = models.ForeignKey(PermitTemplate, on_delete=models.PROTECT)
 

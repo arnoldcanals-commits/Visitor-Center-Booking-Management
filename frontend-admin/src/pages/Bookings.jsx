@@ -9,6 +9,7 @@ import MessageBox from "../components/booking/MessageBox";
 import ImagePreview from "../components/booking/ImagePreview";
 import YearMonthFilter from "../components/booking/YearMonthFilter";
 import EventAssignModal from "../components/booking/EventAssignModal";
+import BookingMessagesModal from "../components/booking/BookingMessagesModal";
 import BillInfoModal from "../components/billing/BillInfoModal";
 import { Ticket } from "lucide-react";
 import AccentBadge from "../components/AccentBadge";
@@ -49,6 +50,7 @@ export default function Bookings() {
   const [activeBillId, setActiveBillId] = useState(null);
   const [guestModal, setGuestModal] = useState({ open: false, guests: [], bookingId: null });
   const [eventModal, setEventModal] = useState({ open: false, booking: null, validEvents: [] });
+  const [messageBooking, setMessageBooking] = useState(null);
   const [editing, setEditing] = useState(null);
   const [messageBox, setMessageBox] = useState(null);
   const [activeTab, setActiveTab] = useState("all");
@@ -225,6 +227,29 @@ export default function Bookings() {
   const handleStatusChange = (bookingId, newStatus) => {
     const booking = adminData.bookings.find((b) => b.id === bookingId);
     if (!booking) return;
+
+    if (["approved", "active"].includes(newStatus)) {
+      const pkg = adminData.packages.find((item) => String(item.id) === String(booking.package));
+      const event = adminData.events.find((item) => String(item.id) === String(booking.event));
+      const warnings = [];
+      if (pkg?.requires_tour_guide && !event?.assigned_guide) {
+        warnings.push("Assign a tour guide to the event first.");
+      }
+      if (
+        (pkg?.requires_permit || event?.requires_permit) &&
+        !(booking.permit_requests || []).length
+      ) {
+        warnings.push("A permit request is required first.");
+      }
+      if (warnings.length) {
+        setMessageBox({
+          warningOnly: true,
+          text: `This booking cannot be ${newStatus}: ${warnings.join(" ")}`,
+          onConfirm: () => setMessageBox(null),
+        });
+        return;
+      }
+    }
 
     setMessageBox({
       text: `Set status to "${newStatus}"?`,
@@ -420,6 +445,7 @@ export default function Bookings() {
           setCurrentPage={setCurrentPage}
           openAssignEvent={openAssignEvent}
           onOpenBill={openBillForBooking}
+          openMessages={setMessageBooking}
         />
       </div>
 
@@ -498,6 +524,13 @@ export default function Bookings() {
         saveGuests={updateBookingGuests}
       />
 
+      {messageBooking && (
+        <BookingMessagesModal
+          booking={messageBooking}
+          onClose={() => setMessageBooking(null)}
+        />
+      )}
+
       <EventAssignModal
         eventModal={eventModal}
         setEventModal={setEventModal}
@@ -506,6 +539,7 @@ export default function Bookings() {
         qualifications={adminData.qualifications}
         permitTypes={adminData.permit_types}
         guides={(adminData.users || []).filter((user) => user.role === "tour_guide")}
+        allEvents={adminData.events || []}
       />
 
       {activeBill && (
