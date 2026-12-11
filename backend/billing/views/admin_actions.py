@@ -2,9 +2,11 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAdminUser
 from rest_framework import status
+from django.db import transaction
 
 from billing.models import Bill
 from billing.serializers.admin import AdminBillSerializer
+from billing.services.bill_workflow import sync_booking_bill_items
 
 
 # =====================================================
@@ -35,6 +37,23 @@ class AdminBillIssueView(AdminBillActionBase):
         except ValueError as e:
             return Response({"detail": str(e)}, status=400)
 
+        return self.respond(bill, request)
+
+
+class AdminBillPrepareView(AdminBillActionBase):
+    @transaction.atomic
+    def post(self, request, pk):
+        bill = self.get_bill(pk)
+        if not bill:
+            return Response({"detail": "Bill not found"}, status=404)
+        if bill.status != "draft":
+            return Response(
+                {"detail": "Only draft bills can have their breakdown prepared."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        sync_booking_bill_items(bill)
+        bill.recalculate_total(commit=True)
         return self.respond(bill, request)
 
 

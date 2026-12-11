@@ -107,13 +107,13 @@ class AdminBillItemSerializer(serializers.ModelSerializer):
         queryset=BookingGuest.objects.all(),
         required=False,
         allow_null=True,
+        default=None,
     )
     fee_type_name = serializers.CharField(
         source="fee_type.name",
         read_only=True,
         allow_null=True,
     )
-
     class Meta:
         model = BillItem
         fields = [
@@ -154,9 +154,20 @@ class AdminBillItemSerializer(serializers.ModelSerializer):
         queryset=BookingGuest.objects.all(),
         required=False,
         allow_null=True,
+        default=None,
     )
     fee_type_name = serializers.CharField(
         source="fee_type.name",
+        read_only=True,
+        allow_null=True,
+    )
+    activity_name = serializers.CharField(
+        source="activity.name",
+        read_only=True,
+        allow_null=True,
+    )
+    package_fee_type_name = serializers.CharField(
+        source="package_bill_item.fee_type.name",
         read_only=True,
         allow_null=True,
     )
@@ -178,6 +189,10 @@ class AdminBillItemSerializer(serializers.ModelSerializer):
             "guest_name",
             "fee_type",
             "fee_type_name",
+            "activity",
+            "activity_name",
+            "package_bill_item",
+            "package_fee_type_name",
             "affiliate",
             "affiliate_name",
             "affiliate_commission_type",

@@ -7,7 +7,11 @@ from ..serializers import TourPackageSerializer, TourPackageImageSerializer, Pac
 from rest_framework.permissions import AllowAny
 
 class TourPackageViewSet(AuditActorMixin, viewsets.ModelViewSet):
-    queryset = TourPackage.objects.all()
+    queryset = TourPackage.objects.prefetch_related(
+        "images",
+        "activities",
+        "package_bill_items__fee_type",
+    )
     serializer_class = TourPackageSerializer
     permission_classes = [AllowAny]
 
@@ -24,7 +28,11 @@ class PackageDetailView(generics.RetrieveAPIView):
     permission_classes = [AllowAny]
     lookup_field = "pk"
     queryset = TourPackage.objects.prefetch_related(
-        "images", "events", "bookings__tourist"
+        "images",
+        "events",
+        "bookings__tourist",
+        "activities",
+        "package_bill_items__fee_type",
     ).annotate(
         booking_count=Count("bookings", distinct=True)
     )

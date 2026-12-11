@@ -34,8 +34,65 @@ def sync_booking_bill_items(bill):
                     "description": activity.name,
                     "base_amount": activity.extra_price,
                     "discount_amount": 0,
+                    "affiliate": activity.affiliate,
                 },
             )
+            if activity.discount_amount:
+                BillItem.objects.get_or_create(
+                    bill=bill,
+                    booking_guest=booking_guest,
+                    activity=activity,
+                    item_type="discount",
+                    defaults={
+                        "description": f"Discount: {activity.name}",
+                        "base_amount": activity.discount_amount,
+                    },
+                )
+
+    if not bill.booking.package:
+        return
+
+    package_bill_items = bill.booking.package.package_bill_items.select_related(
+        "fee_type",
+        "affiliate",
+        "fee_type__default_affiliate",
+    )
+    for package_bill_item in package_bill_items:
+        package_guests = (
+            guests
+            if package_bill_item.billing_scope == "guest"
+            else [None]
+        )
+        for booking_guest in package_guests:
+            BillItem.objects.get_or_create(
+                bill=bill,
+                booking_guest=booking_guest,
+                package_bill_item=package_bill_item,
+                item_type="fee",
+                defaults={
+                    "fee_type": package_bill_item.fee_type,
+                    "description": package_bill_item.fee_type.name,
+                    "base_amount": package_bill_item.base_amount,
+                    "affiliate": (
+                        package_bill_item.affiliate
+                        or package_bill_item.fee_type.default_affiliate
+                    ),
+                },
+            )
+            if package_bill_item.discount_amount:
+                BillItem.objects.get_or_create(
+                    bill=bill,
+                    booking_guest=booking_guest,
+                    package_bill_item=package_bill_item,
+                    item_type="discount",
+                    defaults={
+                        "fee_type": package_bill_item.fee_type,
+                        "description": (
+                            f"Discount: {package_bill_item.fee_type.name}"
+                        ),
+                        "base_amount": package_bill_item.discount_amount,
+                    },
+                )
 
 
 def issue_bill(bill):

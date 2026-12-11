@@ -65,10 +65,16 @@ class AdminTourPackageViewSet(viewsets.ModelViewSet):
                     # main first, then oldest, so packages with no is_main still get a thumbnail
                     queryset=TourPackageImage.objects.order_by("-is_main", "created_at"),
                     to_attr="main_images",
-                )
+                ),
+                "activities",
+                "package_bill_items__fee_type",
             )
         else:
-            qs = qs.prefetch_related("images")
+            qs = qs.prefetch_related(
+                "images",
+                "activities",
+                "package_bill_items__fee_type",
+            )
 
         params = self.request.query_params
         is_archived = _to_bool(params.get("is_archived"))

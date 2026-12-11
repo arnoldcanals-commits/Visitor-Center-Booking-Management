@@ -9,10 +9,18 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from api.models import Activity, Booking, BookingGuest, Guest, SiteConfiguration, TourPackage
-from billing.models import Affiliate, Bill, BillItem, FeeType, PaymentMethod
+from billing.models import (
+    Affiliate,
+    Bill,
+    BillItem,
+    FeeType,
+    PackageBillItem,
+    PaymentMethod,
+)
 from billing.serializers.admin import AdminBillItemSerializer, AdminBillSerializer
 from billing.services.bill_workflow import sync_booking_bill_items
 from billing.services.bill_pdf import generate_bill_pdf
+from billing.services.package_digest import package_digest
 
 
 class BookingActivityBillItemTests(TestCase):
@@ -95,6 +103,156 @@ class BookingActivityBillItemTests(TestCase):
         )
         self.bill.refresh_from_db()
         self.assertEqual(self.bill.total_amount, 235)
+
+    def test_activity_discount_is_a_separate_negative_bill_item(self):
+        affiliate = Affiliate.objects.create(name="Kayak partner")
+        activity = self.activities[0]
+        activity.discount_amount = Decimal("5.00")
+        activity.affiliate = affiliate
+        activity.save()
+
+        sync_booking_bill_items(self.bill)
+        sync_booking_bill_items(self.bill)
+
+        activity_items = BillItem.objects.filter(
+            bill=self.bill,
+            activity=activity,
+            item_type="activity",
+        )
+        discount_items = BillItem.objects.filter(
+            bill=self.bill,
+            activity=activity,
+            item_type="discount",
+        )
+        self.assertEqual(activity_items.count(), 2)
+        self.assertEqual(discount_items.count(), 2)
+        self.assertEqual(
+            set(discount_items.values_list("final_amount", flat=True)),
+            {Decimal("-5.00")},
+        )
+        self.assertEqual(
+            set(activity_items.values_list("affiliate_id", flat=True)),
+            {affiliate.id},
+        )
+        serialized_activity = AdminBillItemSerializer(activity_items.first()).data
+        self.assertEqual(serialized_activity["activity_name"], activity.name)
+        self.bill.refresh_from_db()
+        self.assertEqual(self.bill.total_amount, 260)
+
+    def test_package_fees_are_scoped_discounted_and_idempotent(self):
+        for booking_guest in self.guests:
+            booking_guest.activities.clear()
+        affiliate = Affiliate.objects.create(name="Package partner")
+        per_guest_fee = FeeType.objects.create(
+            name="Equipment rental",
+            default_amount="10.00",
+        )
+        booking_fee = FeeType.objects.create(
+            name="Transport",
+            default_amount="50.00",
+        )
+        PackageBillItem.objects.create(
+            package=self.package,
+            fee_type=per_guest_fee,
+            base_amount="10.00",
+            discount_amount="2.00",
+            billing_scope="guest",
+            affiliate=affiliate,
+        )
+        PackageBillItem.objects.create(
+            package=self.package,
+            fee_type=booking_fee,
+            base_amount="50.00",
+            discount_amount="5.00",
+            billing_scope="booking",
+        )
+
+        sync_booking_bill_items(self.bill)
+        sync_booking_bill_items(self.bill)
+
+        fee_items = BillItem.objects.filter(bill=self.bill, item_type="fee")
+        discount_items = BillItem.objects.filter(bill=self.bill, item_type="discount")
+        self.assertEqual(fee_items.count(), 3)
+        self.assertEqual(discount_items.count(), 3)
+        self.assertEqual(
+            set(fee_items.filter(fee_type=per_guest_fee).values_list(
+                "booking_guest_id", flat=True
+            )),
+            {guest.id for guest in self.guests},
+        )
+        self.assertEqual(
+            fee_items.get(fee_type=booking_fee).booking_guest_id,
+            None,
+        )
+        self.assertEqual(
+            set(discount_items.values_list("final_amount", flat=True)),
+            {Decimal("-2.00"), Decimal("-5.00")},
+        )
+        self.assertEqual(
+            set(fee_items.filter(fee_type=per_guest_fee).values_list(
+                "affiliate_id", flat=True
+            )),
+            {affiliate.id},
+        )
+        serialized_fee = AdminBillItemSerializer(
+            fee_items.filter(fee_type=per_guest_fee).first()
+        ).data
+        self.assertEqual(serialized_fee["package_fee_type_name"], per_guest_fee.name)
+        self.bill.refresh_from_db()
+        self.bill.recalculate_total()
+        self.assertEqual(self.bill.total_amount, 261)
+
+        digest = package_digest(self.package)
+        self.assertIn("₱8.00 (was ₱10.00; save ₱2.00) · per guest", digest)
+        self.assertIn("₱45.00 (was ₱50.00; save ₱5.00) · per booking", digest)
+
+    def test_admin_can_prepare_full_breakdown_before_issuing(self):
+        activity = self.activities[0]
+        activity.discount_amount = Decimal("5.00")
+        activity.save()
+        fee_type = FeeType.objects.create(
+            name="Equipment rental",
+            default_amount="30.00",
+        )
+        PackageBillItem.objects.create(
+            package=self.package,
+            fee_type=fee_type,
+            base_amount="30.00",
+            discount_amount="5.00",
+            billing_scope="booking",
+        )
+        admin = get_user_model().objects.create_user(
+            email="bill-preparer@example.com",
+            username="bill-preparer",
+            password="test-password",
+            is_staff=True,
+        )
+        client = APIClient()
+        client.force_authenticate(user=admin)
+
+        response = client.post(
+            f"/api/site_admin/bills/{self.bill.id}/prepare/",
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["status"], "draft")
+        self.assertEqual(len(response.data["items"]), 10)
+        self.assertEqual(self.bill.items.filter(item_type="guest").count(), 2)
+        self.assertEqual(self.bill.items.filter(item_type="activity").count(), 4)
+        self.assertEqual(self.bill.items.filter(item_type="fee").count(), 1)
+        self.assertEqual(self.bill.items.filter(item_type="discount").count(), 3)
+        self.bill.refresh_from_db()
+        self.assertEqual(self.bill.total_amount, Decimal("285.00"))
+
+        repeated_response = client.post(
+            f"/api/site_admin/bills/{self.bill.id}/prepare/",
+            {},
+            format="json",
+        )
+        self.assertEqual(repeated_response.status_code, 200, repeated_response.data)
+        self.assertEqual(self.bill.items.count(), 10)
 
     def test_bill_exposes_booking_guest_ids_for_item_assignment(self):
         data = AdminBillSerializer(self.bill).data

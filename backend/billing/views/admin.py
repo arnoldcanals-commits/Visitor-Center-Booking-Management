@@ -127,13 +127,27 @@ class AdminBillUpdateView(AdminRequestMixin, generics.UpdateAPIView):
 # BILL ITEMS
 # =====================================================
 class AdminBillItemListCreateView(AdminRequestMixin, generics.ListCreateAPIView):
-    queryset = BillItem.objects.select_related("bill", "booking_guest__guest", "fee_type")
+    queryset = BillItem.objects.select_related(
+        "bill",
+        "booking_guest__guest",
+        "fee_type",
+        "activity",
+        "package_bill_item__fee_type",
+        "affiliate",
+    )
     serializer_class = AdminBillItemSerializer
     permission_classes = [IsAdminUser]
 
 
 class AdminBillItemDetailView(AdminRequestMixin, generics.RetrieveUpdateDestroyAPIView):
-    queryset = BillItem.objects.select_related("bill", "booking_guest__guest", "fee_type")
+    queryset = BillItem.objects.select_related(
+        "bill",
+        "booking_guest__guest",
+        "fee_type",
+        "activity",
+        "package_bill_item__fee_type",
+        "affiliate",
+    )
     serializer_class = AdminBillItemSerializer
     permission_classes = [IsAdminUser]
 

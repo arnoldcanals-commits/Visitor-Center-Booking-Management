@@ -3,6 +3,7 @@ from django.urls import path
 from billing.views.admin import *
 from django.urls import path
 from billing.views.admin_actions import (
+    AdminBillPrepareView,
     AdminBillIssueView,
     AdminBillMarkPaidView,
     AdminBillVerifyView,
@@ -59,6 +60,7 @@ urlpatterns = [
     path("site_admin/bills/", AdminBillListView.as_view()),
     path("site_admin/bills/<int:pk>/", AdminBillDetailView.as_view()),
     path("site_admin/bills/<int:pk>/update/", AdminBillUpdateView.as_view()),
+    path("site_admin/bills/<int:pk>/prepare/", AdminBillPrepareView.as_view()),
 
     # -------------------
     # BILL ITEMS

@@ -80,6 +80,62 @@ class Affiliate(BaseModel):
         return self.name
 
 
+class PackageBillItem(models.Model):
+    BILLING_SCOPE_CHOICES = [
+        ("booking", "Once per booking"),
+        ("guest", "Per guest"),
+    ]
+
+    package = models.ForeignKey(
+        "api.TourPackage",
+        on_delete=models.CASCADE,
+        related_name="package_bill_items",
+    )
+    fee_type = models.ForeignKey(
+        FeeType,
+        on_delete=models.CASCADE,
+        related_name="package_bill_items",
+    )
+    base_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(0)],
+    )
+    discount_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(0)],
+    )
+    billing_scope = models.CharField(
+        max_length=10,
+        choices=BILLING_SCOPE_CHOICES,
+        default="booking",
+    )
+    affiliate = models.ForeignKey(
+        Affiliate,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="package_bill_items",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["package", "fee_type"],
+                name="uniq_package_fee_type",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(discount_amount__lte=models.F("base_amount")),
+                name="package_fee_discount_not_over_price",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.fee_type.name} for {self.package.name}"
+
+
 # =====================================================
 # Bill
 # =====================================================
@@ -259,6 +315,7 @@ class BillItem(models.Model):
         ("guest", "Guest Charge"),
         ("fee", "Additional Fee"),
         ("activity", "Activity"),
+        ("discount", "Discount"),
     ]
 
     bill = models.ForeignKey(
@@ -319,6 +376,13 @@ class BillItem(models.Model):
         blank=True,
         related_name="billing_items",
     )
+    package_bill_item = models.ForeignKey(
+        PackageBillItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bill_items",
+    )
 
     description = models.CharField(max_length=255, blank=True)
     base_amount = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
@@ -333,6 +397,47 @@ class BillItem(models.Model):
                 fields=["bill", "booking_guest", "activity"],
                 condition=models.Q(item_type="activity"),
                 name="uniq_bill_guest_activity",
+            ),
+            models.UniqueConstraint(
+                fields=["bill", "booking_guest", "activity"],
+                condition=models.Q(item_type="discount", activity__isnull=False),
+                name="uniq_activity_discount_bill_guest",
+            ),
+            models.UniqueConstraint(
+                fields=["bill", "package_bill_item"],
+                condition=models.Q(
+                    item_type="fee",
+                    package_bill_item__isnull=False,
+                    booking_guest__isnull=True,
+                ),
+                name="uniq_booking_package_fee_item",
+            ),
+            models.UniqueConstraint(
+                fields=["bill", "package_bill_item", "booking_guest"],
+                condition=models.Q(
+                    item_type="fee",
+                    package_bill_item__isnull=False,
+                    booking_guest__isnull=False,
+                ),
+                name="uniq_guest_package_fee_item",
+            ),
+            models.UniqueConstraint(
+                fields=["bill", "package_bill_item"],
+                condition=models.Q(
+                    item_type="discount",
+                    package_bill_item__isnull=False,
+                    booking_guest__isnull=True,
+                ),
+                name="uniq_booking_package_fee_discount",
+            ),
+            models.UniqueConstraint(
+                fields=["bill", "package_bill_item", "booking_guest"],
+                condition=models.Q(
+                    item_type="discount",
+                    package_bill_item__isnull=False,
+                    booking_guest__isnull=False,
+                ),
+                name="uniq_guest_package_fee_discount",
             ),
         ]
 
@@ -369,7 +474,18 @@ class BillItem(models.Model):
 
         if self.item_type == "fee" and self.fee_type:
             self.description = self.fee_type.name
-            self.base_amount = self.fee_type.default_amount
+            if self.package_bill_item_id:
+                if self.package_bill_item.package_id != self.bill.booking.package_id:
+                    raise ValueError("Package fee item does not belong to this booking's package")
+                if self.base_amount is None:
+                    self.base_amount = self.package_bill_item.base_amount
+                if not self.affiliate_id:
+                    self.affiliate = (
+                        self.package_bill_item.affiliate
+                        or self.fee_type.default_affiliate
+                    )
+            else:
+                self.base_amount = self.fee_type.default_amount
 
         if self.item_type == "activity":
             if not self.booking_guest or not self.activity:
@@ -385,18 +501,40 @@ class BillItem(models.Model):
             self.base_amount = (
                 self.activity.extra_price if self.base_amount is None else self.base_amount
             )
+            if not self.affiliate_id:
+                self.affiliate = self.activity.affiliate
+
+        if self.item_type == "discount":
+            amount = Decimal(str(self.base_amount or 0))
+            self.base_amount = abs(amount)
+            self.discount_amount = 0
+            self.affiliate = None
+            self.affiliate_commission_rate = None
+            if not self.description and self.activity_id:
+                self.description = f"Discount: {self.activity.name}"
+            elif not self.description and self.package_bill_item_id:
+                self.description = f"Discount: {self.package_bill_item.fee_type.name}"
+            if self.package_bill_item_id and (
+                self.package_bill_item.package_id != self.bill.booking.package_id
+            ):
+                raise ValueError("Package fee discount does not belong to this booking's package")
 
         if self.base_amount is None:
             self.base_amount = 0
 
         base = Decimal(str(self.base_amount or 0))
         discount = Decimal(str(self.discount_amount or 0))
-        self.final_amount = max(base - discount, Decimal("0.00"))
+        self.final_amount = (
+            -base
+            if self.item_type == "discount"
+            else max(base - discount, Decimal("0.00"))
+        )
 
         if kwargs.get("update_fields") is not None:
             kwargs["update_fields"] = set(kwargs["update_fields"]) | {
                 "affiliate_commission_type",
                 "affiliate_commission_rate",
+                "final_amount",
             }
 
         super().save(*args, **kwargs)

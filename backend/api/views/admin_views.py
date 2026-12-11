@@ -150,6 +150,8 @@ class AdminAllDataView(AdminBaseView, APIView):
                     "affiliate",
                     "booking_guest__guest",
                     "fee_type",
+                    "activity",
+                    "package_bill_item__fee_type",
                 ),
                 many=True,
                 context=context,

@@ -360,7 +360,14 @@ from ..models import Activity  # add to the existing import block
 class ActivitySerializer(serializers.ModelSerializer):
     class Meta:
         model = Activity
-        fields = ["id", "name", "description", "extra_price", "is_active"]
+        fields = [
+            "id",
+            "name",
+            "description",
+            "extra_price",
+            "discount_amount",
+            "is_active",
+        ]
         read_only_fields = fields
 
 # ============================================================
